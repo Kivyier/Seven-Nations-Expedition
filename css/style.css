@@ -922,6 +922,7 @@ ul.no   { list-style: "✕  "; }
   align-items: center;
   gap: .6rem;
   flex-wrap: wrap;
+  position: relative;
 }
 
 .pkg-status  { margin: -.2rem 0 .9rem; color: var(--mute); font-size: .92rem; }
@@ -1988,3 +1989,328 @@ body.modal-open { overflow: hidden; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+
+/* ==========================================================================
+   18. Customer Portal, Director Dashboard, and Live Availability
+   Added with sne-data.js, sne-ui.js, live-availability.js, account.*,
+   my-bookings.*, director-login.*, and dashboard.*. Uses the tokens above.
+   ========================================================================== */
+
+[hidden] { display: none !important; }
+
+/* Shared page shell (portal + dashboard) */
+.sne-page-body {
+  background: linear-gradient(180deg, #eaf5f2 0%, #fff8ec 100%);
+  min-height: 100vh;
+}
+.sne-main { padding-top: 1.5rem; padding-bottom: 3rem; }
+.sne-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: var(--header-h);
+  flex-wrap: wrap;
+}
+.top .sne-nav { display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap; }
+.top .sne-nav a[aria-current="page"]::after { width: 100%; }
+.top .linkbtn { color: #dff1ee; padding: 0; font-size: .95rem; text-decoration: underline; }
+.top .linkbtn:hover { color: var(--sun); }
+.sne-nav-scroll { overflow-x: auto; max-width: 100%; }
+.sne-page-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin: 1rem 0 1.5rem;
+}
+.sne-page-head h1 { margin-bottom: .25rem; }
+.sne-muted { color: var(--mute); }
+.sne-muted.sm, .sm.sne-muted { font-size: .82rem; }
+.sne-label {
+  display: block;
+  font-size: .75rem;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.sne-hint { font-size: .82rem; color: var(--mute); margin-top: .25rem; }
+.sne-optional { font-weight: 400; color: var(--mute); }
+
+/* Buttons (extend .btn) */
+.btn:disabled { opacity: .5; cursor: not-allowed; transform: none; box-shadow: none; }
+.btn.sne-danger { background: #fbe9e7; color: var(--bad); border: 1px solid #f1c4bf; }
+.btn.sne-danger:hover:not(:disabled) { background: var(--bad); color: #fff; box-shadow: 0 6px 18px rgba(179, 54, 45, .25); }
+
+/* Badges and status pills */
+.sne-badges { display: flex; gap: .4rem; flex-wrap: wrap; }
+.sne-badge {
+  display: inline-block;
+  padding: .15rem .6rem;
+  border-radius: 99px;
+  font-size: .78rem;
+  font-weight: 700;
+  background: #eef4f2;
+  color: var(--mute);
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+.sne-badge.is-ok   { background: #e4f4ea; color: var(--ok);   border-color: #bfe3cd; }
+.sne-badge.is-warn { background: #fdf3dc; color: var(--warn); border-color: #f0d89a; }
+.sne-badge.is-bad  { background: #fbe9e7; color: var(--bad);  border-color: #f1c4bf; }
+.sne-badge.is-muted{ background: #f1f4f5; color: var(--mute); border-color: var(--line); }
+
+/* ----- Auth (customer + director) ----- */
+.sne-auth { max-width: 520px; margin: 1rem auto 0; display: grid; gap: 1.25rem; }
+.sne-auth-intro h1 { margin-bottom: .4rem; }
+.sne-auth-intro .lead { margin-bottom: 0; }
+.sne-auth-card { padding: 1.5rem; }
+.sne-tabs { display: flex; border-bottom: 2px solid var(--line); margin-bottom: 1.25rem; }
+.sne-tab {
+  flex: 1;
+  background: none;
+  border: 0;
+  padding: .75rem .5rem;
+  font: inherit;
+  font-weight: 700;
+  color: var(--mute);
+  cursor: pointer;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -2px;
+}
+.sne-tab[aria-selected="true"] { color: var(--deep); border-bottom-color: var(--sun); }
+.sne-tab:focus-visible { outline: 3px solid var(--sun); outline-offset: -3px; }
+.sne-form { display: grid; gap: 1rem; }
+.sne-form textarea { min-height: 3.2rem; resize: vertical; }
+.sne-form .check { padding: 0; align-items: flex-start; }
+.sne-form .check label { font-weight: 500; color: var(--ink); }
+.sne-form-foot { text-align: center; font-size: .9rem; color: var(--mute); margin: 0; }
+.sne-form-foot .linkbtn { font-size: .9rem; }
+.sne-two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.notice.sne-demo-hint {
+  color: var(--mute);
+  border-left: 3px solid var(--sun);
+  padding: .6rem .8rem;
+  margin: 0 0 1rem;
+  background: #fff8e6;
+  border-radius: var(--r);
+}
+.notice.sne-demo-hint strong { color: var(--deep); }
+.sne-auth-staff .sne-auth-card { border-top: 4px solid var(--deep); }
+
+/* ----- Customer: My Bookings ----- */
+.sne-workspace {
+  display: grid;
+  grid-template-columns: minmax(250px, 330px) 1fr;
+  gap: 1.25rem;
+  align-items: start;
+}
+.sne-booking-list, .sne-booking-detail { padding: 1.25rem; }
+.sne-booking-list h2, .sne-booking-detail h2 { margin-bottom: .75rem; }
+.sne-booking-cards { list-style: none; padding: 0; margin: 0; display: grid; gap: .6rem; }
+.sne-booking-card {
+  width: 100%;
+  display: grid;
+  gap: .35rem;
+  text-align: left;
+  padding: .8rem .9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.sne-booking-card:hover { border-color: var(--lagoon); }
+.sne-booking-card.is-selected { border-color: var(--lagoon); box-shadow: 0 0 0 2px rgba(14, 90, 107, .18); }
+.sne-booking-card:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
+.sne-booking-card-top { display: flex; justify-content: space-between; gap: .5rem; align-items: baseline; }
+.sne-empty { text-align: center; padding: 1.5rem 0; color: var(--mute); display: grid; gap: .75rem; justify-items: center; }
+.sne-detail-placeholder { color: var(--mute); padding: 2rem 0; text-align: center; }
+.sne-detail-head { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.sne-detail-head h2 { margin-bottom: .15rem; }
+.sne-invoice {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  background: var(--foam);
+  border: 1px dashed var(--sun);
+  border-radius: var(--r);
+  padding: .8rem 1rem;
+  margin-bottom: 1rem;
+}
+.sne-invoice-ref { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 1.1rem; color: var(--deep); letter-spacing: .04em; }
+.sne-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .75rem 1rem; margin: 0 0 1rem; }
+.sne-facts div { border-top: 1px solid var(--line); padding-top: .5rem; }
+.sne-facts dt { font-size: .75rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--mute); }
+.sne-facts dd { margin: .15rem 0 0; font-weight: 600; color: var(--ink); }
+.sne-deadlines { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1rem; margin: 1rem 0; }
+.sne-deadline {
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--sun);
+  border-radius: var(--r);
+  padding: .9rem 1rem;
+  background: #fff;
+}
+.sne-deadline.is-muted { border-left-color: #b8c9c5; background: #f7faf9; }
+.sne-countdown {
+  display: block;
+  margin: .25rem 0 .15rem;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 1.3rem;
+  font-weight: 700;
+  color: var(--deep);
+  font-variant-numeric: tabular-nums;
+}
+.sne-countdown.is-closed { color: var(--bad); }
+.sne-subhead { font-size: 1rem; margin: 1.25rem 0 .5rem; }
+
+/* ----- Tables ----- */
+.sne-table-wrap { overflow-x: auto; border-radius: var(--r); }
+.sne-scroll-y { max-height: 560px; overflow: auto; }
+.sne-table th, .sne-table td {
+  padding: .6rem .7rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  font-size: .9rem;
+}
+.sne-table thead th {
+  background: var(--foam);
+  color: var(--deep);
+  font-size: .78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.sne-table tbody tr:hover { background: #f7fbfa; }
+.sne-table td .sm, .sne-table td small { display: block; }
+.sne-table .sne-muted.sm { font-size: .8rem; }
+.sne-empty-cell { text-align: center; color: var(--mute); padding: 1.5rem !important; }
+.sne-actions { white-space: nowrap; }
+.sne-actions .btn + .btn { margin-left: .4rem; }
+.sne-select { width: auto; min-width: 140px; padding: .35rem .5rem; font-size: .88rem; }
+
+/* ----- Dashboard ----- */
+.sne-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin: 0 0 1.5rem; }
+.sne-kpi { padding: 1.1rem 1.25rem; border-top: 3px solid var(--sun); }
+.sne-kpi-value { font-family: Georgia, "Times New Roman", serif; font-size: 1.9rem; font-weight: 700; color: var(--deep); margin: .3rem 0 .2rem; }
+.sne-panel { padding: 1.25rem; margin-bottom: 1.5rem; }
+.sne-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: .9rem;
+}
+.sne-panel-head h2 { margin-bottom: .15rem; }
+.sne-toolbar { display: flex; gap: .75rem; align-items: flex-end; flex-wrap: wrap; margin-bottom: .9rem; }
+.sne-field { min-width: 170px; }
+.sne-field.sne-grow { flex: 1; min-width: 240px; }
+.sne-field label { margin-bottom: .2rem; }
+.sne-field input, .sne-field select { padding: .45rem .55rem; }
+
+/* ----- Dialog ----- */
+.sne-dialog .modal-box { width: min(560px, 92vw); }
+.sne-dialog .modal-box h2 { margin-bottom: .6rem; }
+.sne-dialog .sne-form { margin-top: .5rem; }
+
+/* ----- Toasts ----- */
+.sne-toasts {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 1000;
+  display: grid;
+  gap: .5rem;
+  max-width: min(380px, calc(100vw - 2rem));
+}
+.sne-toast {
+  background: var(--deep);
+  color: #fff;
+  padding: .75rem 1rem;
+  border-radius: var(--r);
+  border-left: 4px solid var(--sun);
+  box-shadow: 0 10px 28px rgba(8, 59, 71, .25);
+  font-size: .92rem;
+}
+.sne-toast.is-ok { border-left-color: #5fc38c; }
+.sne-toast.is-bad { border-left-color: #ff8d80; }
+
+/* ----- Live availability (homepage + region booking form) ----- */
+.seats-badge {
+  margin: .5rem 0 0;
+  font-size: .85rem;
+  font-weight: 700;
+  color: var(--ok);
+}
+.seats-badge.is-low { color: var(--warn); }
+.seats-badge.is-soldout { color: var(--bad); }
+.sne-live-note { margin-top: .35rem; font-size: .8rem; color: var(--mute); }
+.sne-live-note.is-soldout { color: var(--bad); }
+
+/* ----- Responsive ----- */
+@media (max-width: 900px) {
+  .sne-workspace { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  /* The existing header hides nav behind a toggle; these pages have no toggle */
+  .top .sne-nav { display: flex; width: auto; flex-direction: row; gap: .9rem; }
+  .top .sne-nav a { border-top: 0; padding: .35rem 0; }
+  .sne-two-col { grid-template-columns: 1fr; }
+  .sne-toolbar > * { flex: 1 1 100%; min-width: 0; }
+  .sne-field { min-width: 0; }
+  .sne-field.sne-grow { min-width: 0; }
+  .sne-facts { grid-template-columns: 1fr 1fr; }
+  .sne-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .sne-table { min-width: 620px; }
+  .sne-kpi-value { font-size: 1.6rem; }
+  .sne-toasts { left: 1rem; right: 1rem; max-width: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sne-booking-card, .sne-tab, .btn { transition: none; }
+}
+
+
+/* ==========================================================================
+   19. Single-page portal routing (index.html)
+   ========================================================================== */
+.portal-view { padding-top: 1.5rem; padding-bottom: 3rem; min-height: 70vh; }
+.portal-view[hidden] { display: none !important; }
+body.is-portal > main > :not(.portal-view) { display: none !important; }
+body.is-portal .sitefoot,
+body.is-portal .dock,
+body.is-portal .floating-compass-wrap { display: none !important; }
+.sne-page-actions { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.sne-subnav {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+  margin: 0 0 1rem;
+  padding-bottom: .75rem;
+  border-bottom: 1px solid var(--line);
+}
+.sne-subnav-link {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  padding: .35rem .9rem;
+  font: inherit;
+  font-size: .88rem;
+  font-weight: 600;
+  color: var(--deep);
+  cursor: pointer;
+}
+.sne-subnav-link:hover { border-color: var(--lagoon); color: var(--lagoon); }
+.sne-subnav .linkbtn { margin-left: auto; }
