@@ -11,16 +11,31 @@
 <body class="region-page">
 
 <!-- ======================================================= 1. HEADER -->
-<header class="top"><div class="wrap">
-  <a class="brand" href="index.html" aria-label="Seven Nations Expedition home"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M16 5.5 20 16l-4 10.5L12 16 16 5.5Z" fill="currentColor"/><path d="M5.5 16 16 12l10.5 4L16 20 5.5 16Z" fill="currentColor" opacity=".55"/><circle cx="16" cy="16" r="2" fill="#083b47" stroke="currentColor" stroke-width="1.5"/></svg><span class="brand-copy"><span>Seven Nations</span><small>Expedition</small></span></a>
-  <input type="checkbox" id="menu" class="toggle" aria-label="Toggle menu"><label for="menu" class="menu-btn" aria-label="Toggle menu"><span class="sr-only">Toggle menu</span></label>
-  <nav id="nav" aria-label="Main">
-    <a href="index.html#about">About</a>
-    <a href="index.html#director">Director</a>
-    <a href="index.html#packages">Packages &amp; Bookings</a>
-    <a href="index.html#faq">FAQ and inquiry</a>
-  </nav>
-</div></header>
+<header class="top">
+    <div class="wrap">
+      <a class="brand" href="index.html" aria-label="Seven Nations Expedition home">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M16 5.5 20 16l-4 10.5L12 16 16 5.5Z" fill="currentColor"/>
+          <path d="M5.5 16 16 12l10.5 4L16 20 5.5 16Z" fill="currentColor" opacity=".55"/>
+          <circle cx="16" cy="16" r="2" fill="#083b47" stroke="currentColor" stroke-width="1.5"/>
+        </svg>
+        <span class="brand-copy"><span>Seven Nations</span><small>Expedition</small></span>
+      </a>
+      <input type="checkbox" id="menu" class="toggle" aria-label="Toggle menu">
+      <label for="menu" class="menu-btn" aria-label="Toggle menu">
+        <span class="sr-only">Toggle menu</span>
+      </label>
+      <nav id="nav" aria-label="Main">
+        <a href="index.html#about">About</a>
+        <a href="index.html#director">Director</a>
+        <a href="index.html#packages">Packages &amp; Bookings</a>
+        <a href="index.html#faq">FAQ and inquiry</a>
+              <a href="index.html#account">Log in</a>
+        <a href="index.html#director-login">Staff</a>
+      </nav>
+    </div>
+  </header>
 
 <main>
 
@@ -128,7 +143,7 @@
 
       <h3 class="mt">Guest details</h3>
       <div class="f2">
-        <div><label for="gn">Full name (as on ID)</label><input id="gn" autocomplete="name"></div>
+        <div class="sne-two-col"><div><label for="gnFirst">First name (as on ID)</label><input id="gnFirst" autocomplete="given-name"></div><div><label for="gnLast">Last name</label><input id="gnLast" autocomplete="family-name"></div></div>
         <div><label for="pp">ID or passport number</label><input id="pp"></div>
       </div>
       <div class="f2">
