@@ -6,7 +6,6 @@
   <meta name="theme-color" content="#083b47">
   <title>Seven Nations Expedition – Book your next trip</title>
   <link rel="stylesheet" href="../css/style.css">
-  <link rel="stylesheet" href="../css/director.css">
   <script src="../js/main.js" defer></script>
 </head>
 <body>
@@ -14,7 +13,15 @@
   <!-- ======================================================= 1. HEADER -->
   <header class="top">
     <div class="wrap">
-      <a class="brand" href="#">Seven Nations Expedition</a>
+      <a class="brand" href="#" aria-label="Seven Nations Expedition home">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M16 5.5 20 16l-4 10.5L12 16 16 5.5Z" fill="currentColor"/>
+          <path d="M5.5 16 16 12l10.5 4L16 20 5.5 16Z" fill="currentColor" opacity=".55"/>
+          <circle cx="16" cy="16" r="2" fill="#083b47" stroke="currentColor" stroke-width="1.5"/>
+        </svg>
+        <span class="brand-copy"><span>Seven Nations</span><small>Expedition</small></span>
+      </a>
       <input type="checkbox" id="menu" class="toggle" aria-label="Toggle menu">
       <label for="menu" class="menu-btn" aria-label="Toggle menu">
         <span class="sr-only">Toggle menu</span>
@@ -24,6 +31,8 @@
         <a href="#director">Director</a>
         <a href="#packages">Packages &amp; Bookings</a>
         <a href="#faq">FAQ and inquiry</a>
+              <a href="#account">Log in</a>
+        <a href="#director-login">Staff</a>
       </nav>
     </div>
   </header>
@@ -533,8 +542,7 @@
           <p>Tell us where you would like to go and what you want to know. The agency will follow up with the details for your chosen package.</p>
           <p class="notice"><b>Prototype notice:</b> this form is a design mockup. It does not send or save anything yet.</p>
 
-          <label for="iname">Full name</label>
-          <input id="iname" autocomplete="name" placeholder="Your full name" required>
+          <div class="sne-two-col"><div><label for="inFirst">First name</label><input id="inFirst" autocomplete="given-name" placeholder="Your first name" required></div><div><label for="inLast">Last name</label><input id="inLast" autocomplete="family-name" placeholder="Your last name" required></div></div>
 
           <label for="iemail">Email address</label>
           <input id="iemail" type="email" autocomplete="email" placeholder="you@example.com" required>
@@ -561,13 +569,390 @@
       </div>
     </section>
 
+
+    <!-- ===== Portal view: account ===== -->
+    <section class="portal-view wrap sne-main" id="view-account" data-route="account" hidden>
+      <section class="sne-auth" aria-labelledby="authTitle">
+      <div class="sne-auth-intro">
+        <p class="eyebrow">Traveler account</p>
+        <h1 id="authTitle">Manage your expedition</h1>
+        <p class="lead">Create an account to track your bookings, invoice references, payment deadlines, and passenger details in one place.</p>
+      </div>
+
+      <div class="card sne-auth-card">
+        <div class="sne-tabs" role="tablist" aria-label="Account access">
+          <button type="button" class="sne-tab" id="tabLogin" role="tab" aria-selected="true" aria-controls="panelLogin">Log in</button>
+          <button type="button" class="sne-tab" id="tabRegister" role="tab" aria-selected="false" aria-controls="panelRegister" tabindex="-1">Create account</button>
+        </div>
+
+        <p class="notice sm sne-demo-hint" id="custDemoHint" hidden>
+          Demo mode: accounts live in this browser only. Try <strong>traveler@example.com</strong> with password <strong>Travel2026</strong>.
+        </p>
+
+        <!-- Login -->
+        <div id="panelLogin" role="tabpanel" aria-labelledby="tabLogin">
+          <form id="loginForm" class="sne-form" novalidate>
+            <div class="form-alert" id="loginAlert" tabindex="-1" role="alert" hidden></div>
+            <div>
+              <label for="loginEmail">Email address</label>
+              <input id="loginEmail" type="email" autocomplete="email" placeholder="you@example.com" required>
+            </div>
+            <div>
+              <label for="loginPassword">Password</label>
+              <input id="loginPassword" type="password" autocomplete="current-password" required>
+            </div>
+            <button type="submit" class="btn block" id="loginSubmit">Log in</button>
+            <p class="sne-form-foot">New to Seven Nations? <button type="button" class="linkbtn" data-switch="register">Create an account</button></p>
+          </form>
+        </div>
+
+        <!-- Registration -->
+        <div id="panelRegister" role="tabpanel" aria-labelledby="tabRegister" hidden>
+          <form id="registerForm" class="sne-form" novalidate>
+            <div class="form-alert" id="registerAlert" tabindex="-1" role="alert" hidden></div>
+            <div>
+              <div class="sne-two-col"><div><label for="regFirst">First name (as on ID)</label><input id="regFirst" autocomplete="given-name" placeholder="Juan" required></div><div><label for="regLast">Last name</label><input id="regLast" autocomplete="family-name" placeholder="Dela Cruz" required></div></div>
+            </div>
+            <div>
+              <label for="regEmail">Email address</label>
+              <input id="regEmail" type="email" autocomplete="email" placeholder="you@example.com" required>
+            </div>
+            <div>
+              <label for="regPhone">Mobile number <span class="sne-optional">(optional)</span></label>
+              <input id="regPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0917 123 4567">
+            </div>
+            <div class="sne-two-col">
+              <div>
+                <label for="regPassword">Password</label>
+                <input id="regPassword" type="password" autocomplete="new-password" aria-describedby="pwHint" required>
+                <p class="sne-hint" id="pwHint">At least 8 characters, with a letter and a number.</p>
+              </div>
+              <div>
+                <label for="regConfirm">Confirm password</label>
+                <input id="regConfirm" type="password" autocomplete="new-password" required>
+              </div>
+            </div>
+            <div class="check">
+              <input type="checkbox" id="regTerms" required>
+              <label for="regTerms">I agree to the booking terms and the privacy notice for my traveler data.</label>
+            </div>
+            <button type="submit" class="btn block" id="registerSubmit">Create account</button>
+          </form>
+        </div>
+      </div>
+    </section>
+    </section>
+
+    <!-- ===== Portal view: my-bookings ===== -->
+    <section class="portal-view wrap sne-main" id="view-my-bookings" data-route="my-bookings" hidden>
+      <div class="sne-page-head">
+      <div>
+        <p class="eyebrow">Traveler portal</p>
+        <h1 id="pageTitle">My bookings</h1>
+        <p class="lead" id="welcome">Loading your bookings…</p>
+      </div>
+      <div class="sne-page-actions">
+        <a class="btn alt" href="#packages">Book another trip</a>
+        <button type="button" class="linkbtn" id="bookingsLogout">Log out</button>
+      </div>
+    </div>
+
+    <div class="sne-workspace">
+      <section class="sne-booking-list card" aria-labelledby="listTitle">
+        <h2 id="listTitle">Your reservations</h2>
+        <ul class="sne-booking-cards" id="bookingList" aria-live="polite"></ul>
+        <div class="sne-empty" id="emptyState" hidden>
+          <p>You have no bookings yet.</p>
+          <a class="btn" href="#packages">Browse packages</a>
+        </div>
+      </section>
+
+      <section class="sne-booking-detail card" id="detail" aria-labelledby="detailTitle" aria-live="polite">
+        <div class="sne-detail-placeholder" id="detailPlaceholder">
+          <p>Select a booking to see its invoice reference, payment deadline, and passenger records.</p>
+        </div>
+
+        <div id="detailBody" hidden>
+          <div class="sne-detail-head">
+            <div>
+              <h2 id="detailTitle"></h2>
+              <p class="sne-muted" id="detailSub"></p>
+            </div>
+            <div class="sne-badges" id="detailBadges"></div>
+          </div>
+
+          <div class="sne-invoice">
+            <div>
+              <span class="sne-label">Invoice reference</span>
+              <strong class="sne-invoice-ref" id="invoiceRef"></strong>
+            </div>
+            <button type="button" class="btn alt sm" id="copyInvoice">Copy reference</button>
+          </div>
+
+          <dl class="sne-facts">
+            <div><dt>Departure</dt><dd id="factDeparture"></dd></div>
+            <div><dt>Duration</dt><dd id="factDuration"></dd></div>
+            <div><dt>Travelers</dt><dd id="factTravelers"></dd></div>
+            <div><dt>Add-ons</dt><dd id="factAddons"></dd></div>
+            <div><dt>Total</dt><dd id="factTotal"></dd></div>
+            <div><dt>Paid so far</dt><dd id="factPaid"></dd></div>
+            <div><dt>Balance</dt><dd id="factBalance"></dd></div>
+          </dl>
+
+          <div class="sne-deadlines" aria-label="Deadlines">
+            <div class="sne-deadline" id="balanceBox">
+              <span class="sne-label">Balance due in</span>
+              <span class="sne-countdown" id="balanceTimer"></span>
+              <p class="sne-hint" id="balanceNote"></p>
+            </div>
+            <div class="sne-deadline" id="lockBox">
+              <span class="sne-label">Passenger edits close in</span>
+              <span class="sne-countdown" id="lockTimer"></span>
+              <p class="sne-hint" id="lockNote"></p>
+            </div>
+          </div>
+
+          <h3 class="sne-subhead">Passenger records</h3>
+          <div class="sne-table-wrap">
+            <table class="sne-table" aria-describedby="paxNote">
+              <caption class="sr-only">Passenger records for this booking</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Traveler</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Date of birth</th>
+                  <th scope="col">ID / passport</th>
+                  <th scope="col">Emergency contact</th>
+                  <th scope="col"><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody id="paxRows"></tbody>
+            </table>
+          </div>
+          <p class="sne-hint" id="paxNote"></p>
+        </div>
+      </section>
+    </div>
+    </section>
+
+    <!-- ===== Portal view: director-login ===== -->
+    <section class="portal-view wrap sne-main sne-auth-staff-view" id="view-director-login" data-route="director-login" hidden>
+      <section class="sne-auth sne-auth-staff" aria-labelledby="dirTitle">
+      <div class="sne-auth-intro">
+        <p class="eyebrow">Staff access</p>
+        <h1 id="dirTitle">Director sign-in</h1>
+        <p class="lead">For the expedition office only. Customer accounts cannot open the dashboard. Staff accounts are created by the system administrator.</p>
+      </div>
+
+      <div class="card sne-auth-card">
+        <p class="notice sm sne-demo-hint" id="dirDemoHint" hidden>
+          Demo mode: <strong>director@sevennations.test</strong> with password <strong>Director2026</strong>.
+        </p>
+        <form id="directorForm" class="sne-form" novalidate>
+          <div class="form-alert" id="directorAlert" tabindex="-1" role="alert" hidden></div>
+          <div>
+            <label for="dirEmail">Staff email</label>
+            <input id="dirEmail" type="email" autocomplete="username" placeholder="director@sevennations.test" required>
+          </div>
+          <div>
+            <label for="dirPassword">Password</label>
+            <input id="dirPassword" type="password" autocomplete="current-password" required>
+          </div>
+          <button type="submit" class="btn block" id="directorSubmit">Sign in to dashboard</button>
+        </form>
+      </div>
+    </section>
+    </section>
+
+    <!-- ===== Portal view: dashboard ===== -->
+    <section class="portal-view wrap sne-main sne-dash" id="view-dashboard" data-route="dashboard" hidden>
+      <nav class="sne-subnav" aria-label="Dashboard sections">
+      <button type="button" class="sne-subnav-link" data-scroll="dash-bookings">Bookings</button>
+      <button type="button" class="sne-subnav-link" data-scroll="dash-packages">Packages</button>
+      <button type="button" class="sne-subnav-link" data-scroll="dash-inventory">Inventory</button>
+      <button type="button" class="sne-subnav-link" data-scroll="dash-passengers">Passengers</button>
+      <button type="button" class="linkbtn" id="dashLogout">Log out</button>
+    </nav>
+    <div class="sne-page-head" id="dash-overview">
+      <div>
+        <p class="eyebrow">Operations</p>
+        <h1>Director dashboard</h1>
+        <p class="lead" id="dashWelcome">Loading…</p>
+      </div>
+      <button type="button" class="btn alt" id="refreshBtn">Refresh data</button>
+    </div>
+
+    <section class="sne-kpis" aria-label="Key figures">
+      <article class="card sne-kpi">
+        <p class="sne-label">Total bookings</p>
+        <p class="sne-kpi-value" id="kpiTotal">—</p>
+        <p class="sne-hint">All statuses, including cancelled</p>
+      </article>
+      <article class="card sne-kpi">
+        <p class="sne-label">Pending / confirmed</p>
+        <p class="sne-kpi-value" id="kpiPendingConfirmed">—</p>
+        <p class="sne-hint" id="kpiCancelled">—</p>
+      </article>
+      <article class="card sne-kpi">
+        <p class="sne-label">Active packages</p>
+        <p class="sne-kpi-value" id="kpiPackages">—</p>
+        <p class="sne-hint">Active, with an open departure</p>
+      </article>
+      <article class="card sne-kpi">
+        <p class="sne-label">Total revenue</p>
+        <p class="sne-kpi-value" id="kpiRevenue">—</p>
+        <p class="sne-hint">Deposits and full payments received</p>
+      </article>
+    </section>
+
+    <!-- Booking queue -->
+    <section class="card sne-panel" id="dash-bookings" aria-labelledby="bookingsTitle">
+      <div class="sne-panel-head">
+        <h2 id="bookingsTitle">Booking queue</h2>
+        <p class="sne-hint" id="bqCount" role="status"></p>
+      </div>
+      <div class="sne-toolbar" role="search">
+        <div class="sne-field sne-grow">
+          <label for="bqSearch">Search bookings</label>
+          <input id="bqSearch" type="search" placeholder="Reference, invoice, name or email" autocomplete="off">
+        </div>
+        <div class="sne-field">
+          <label for="bqStatus">Booking status</label>
+          <select id="bqStatus">
+            <option value="">All statuses</option>
+            <option value="pending">Pending</option>
+            <option value="confirmed">Confirmed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </div>
+        <div class="sne-field">
+          <label for="bqNation">Nation</label>
+          <select id="bqNation"><option value="">All nations</option></select>
+        </div>
+        <button type="button" class="btn alt sm" id="bqReset">Reset filters</button>
+      </div>
+      <div class="sne-table-wrap sne-scroll-y">
+        <table class="sne-table">
+          <caption class="sr-only">Booking queue with status and payment controls</caption>
+          <thead>
+            <tr>
+              <th scope="col">Booking</th>
+              <th scope="col">Customer</th>
+              <th scope="col">Package &amp; departure</th>
+              <th scope="col">Travelers</th>
+              <th scope="col">Total / paid</th>
+              <th scope="col">Booking status</th>
+              <th scope="col">Payment</th>
+            </tr>
+          </thead>
+          <tbody id="bqRows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Tour packages -->
+    <section class="card sne-panel" id="dash-packages" aria-labelledby="packagesTitle">
+      <div class="sne-panel-head">
+        <div>
+          <h2 id="packagesTitle">Tour packages</h2>
+          <p class="sne-hint">Prices are per person. Peak departures use the peak price.</p>
+        </div>
+        <button type="button" class="btn" id="addPackageBtn">Add package</button>
+      </div>
+      <div class="sne-table-wrap">
+        <table class="sne-table">
+          <caption class="sr-only">Tour packages with prices and status</caption>
+          <thead>
+            <tr>
+              <th scope="col">Code</th>
+              <th scope="col">Package</th>
+              <th scope="col">Duration</th>
+              <th scope="col">Regular</th>
+              <th scope="col">Peak</th>
+              <th scope="col">Open seats</th>
+              <th scope="col">Status</th>
+              <th scope="col"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody id="pkgRows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Slot inventory -->
+    <section class="card sne-panel" id="dash-inventory" aria-labelledby="inventoryTitle">
+      <div class="sne-panel-head">
+        <div>
+          <h2 id="inventoryTitle">Slot inventory</h2>
+          <p class="sne-hint" id="invCount" role="status"></p>
+        </div>
+        <button type="button" class="btn" id="addSlotBtn">Add departure</button>
+      </div>
+      <div class="sne-toolbar">
+        <div class="sne-field">
+          <label for="invPackage">Package</label>
+          <select id="invPackage"><option value="">All packages</option></select>
+        </div>
+      </div>
+      <div class="sne-table-wrap sne-scroll-y">
+        <table class="sne-table">
+          <caption class="sr-only">Departure slots with capacity and bookings</caption>
+          <thead>
+            <tr>
+              <th scope="col">Package</th>
+              <th scope="col">Departure</th>
+              <th scope="col">Season</th>
+              <th scope="col">Capacity</th>
+              <th scope="col">Booked</th>
+              <th scope="col">Remaining</th>
+              <th scope="col">Status</th>
+              <th scope="col"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody id="invRows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Passenger records -->
+    <section class="card sne-panel" id="dash-passengers" aria-labelledby="passengersTitle">
+      <div class="sne-panel-head">
+        <h2 id="passengersTitle">Passenger records</h2>
+        <p class="sne-hint" id="prCount" role="status"></p>
+      </div>
+      <div class="sne-toolbar" role="search">
+        <div class="sne-field sne-grow">
+          <label for="prSearch">Search passengers</label>
+          <input id="prSearch" type="search" placeholder="Traveler name, booking reference or customer" autocomplete="off">
+        </div>
+      </div>
+      <div class="sne-table-wrap sne-scroll-y">
+        <table class="sne-table">
+          <caption class="sr-only">Passenger records across all bookings</caption>
+          <thead>
+            <tr>
+              <th scope="col">Traveler</th>
+              <th scope="col">Type</th>
+              <th scope="col">Booking</th>
+              <th scope="col">Departure</th>
+              <th scope="col">Date of birth</th>
+              <th scope="col">ID / passport</th>
+              <th scope="col">Emergency contact</th>
+              <th scope="col"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody id="prRows"></tbody>
+        </table>
+      </div>
+    </section>
+    </section>
   </main>
 
   <!-- ======================================================= 7. FOOTER -->
   <footer class="sitefoot">
     <div class="wrap footgrid">
       <div>
-        <h3>Seven Nations Expedition</h3>
+        <h3 class="footer-brand"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M16 5.5 20 16l-4 10.5L12 16 16 5.5Z" fill="currentColor"/><path d="M5.5 16 16 12l10.5 4L16 20 5.5 16Z" fill="currentColor" opacity=".55"/><circle cx="16" cy="16" r="2" fill="#083b47" stroke="currentColor" stroke-width="1.5"/></svg><span class="brand-copy"><span>Seven Nations</span><small>Expedition</small></span></h3>
         <p>Teyvat Travel Services</p>
         <p class="notice sm">Static website prototype for ELECT IT-E1, ESIT 3-1.</p>
       </div>
