@@ -2,28 +2,59 @@
 
 ## Laragon setup (PHP API branch)
 
-This branch adds a PHP 8+ / MySQL backend for customer authentication, the live catalog, customer bookings, invoice references, and passenger updates. The API uses the ERD tables in `database/schema.sql` and PDO prepared statements.
+This branch contains the PHP 8+ / MySQL backend for customer authentication and bookings, plus the director dashboard APIs for booking operations, package/departure inventory, passenger records, and KPI reporting. Database queries use PDO prepared statements.
 
 1. Place this repository in `C:\laragon\www\Seven-Nations-Expedition` and start Apache and MySQL from Laragon.
-2. Import `database/schema.sql` in HeidiSQL or run `mysql -u root < database/schema.sql` from a terminal. The script creates the `seven_nations_expedition` database and seven sample packages/departures.
+2. Import `database/schema.sql` in HeidiSQL or run `mysql -u root < database/schema.sql` from a terminal. The script creates the `seven_nations_expedition` database, all seven nations and sample tour packages/departures, plus a demo booking and passenger record.
 3. Copy `api/config.example.php` to `api/config.php` and set the MySQL host, database, username, and password for your Laragon installation. `api/config.php` is ignored by Git.
 4. Open `http://localhost/Seven-Nations-Expedition/html/index.html`. The pages use same-origin requests to `api/`; Apache `mod_rewrite` and `AllowOverride All` must be enabled for the API routes.
+
+If you are upgrading a database created before this director CRUD branch, add the package-level peak-price template before using the updated API:
+
+```sql
+ALTER TABLE tour_packages
+  ADD COLUMN peak_surcharge_pct DECIMAL(5,2) NOT NULL DEFAULT 25.00;
+```
 
 Local sample accounts (seeded by the SQL import):
 
 - Customer: `traveler@example.com` / `Travel2026`
 - Director: `director@sevennations.test` / `Director2026`
 
-The PHP API currently provides customer/director authentication, session inspection, package and departure reads, customer-owned booking reads, transactional booking/invoice creation, and passenger updates. Director dashboard CRUD and KPI routes are separate Backend Developer 2 work and are not included in this branch.
-
 ### API routes
 
-All requests and responses use JSON and PHP session cookies (`HttpOnly`, `SameSite=Lax`). The routes currently implemented are `POST /api/auth/register`, `POST /api/auth/login` (send `role: "director"` for the director login), `POST /api/auth/logout`, `GET /api/session`, `GET /api/packages`, `GET /api/slots`, `GET /api/bookings`, `GET /api/bookings/{invoiceRef}`, `POST /api/bookings`, and `PATCH /api/passengers/{passengerId}`.
+All requests and responses use JSON and PHP session cookies (`HttpOnly`, `SameSite=Lax`). Director routes require a logged-in `director` or `admin` account. Customer accounts cannot read or change director data.
+
+| Method | Route | Access | Purpose |
+| --- | --- | --- | --- |
+| `POST` | `/api/auth/register` | Public | Register a customer |
+| `POST` | `/api/auth/login` | Public | Log in; send `role: "director"` for the director portal |
+| `POST` | `/api/auth/logout` | Logged in | End the session |
+| `GET` | `/api/session` | Public | Read the current session |
+| `GET` | `/api/packages` | Public / Director | Read packages; directors also see inactive packages |
+| `GET` | `/api/slots` | Public | Read departure availability |
+| `GET` | `/api/bookings` | Logged in | Customer-owned bookings or director booking queue; supports `q`, `status`, and `nation` filters for directors |
+| `GET` | `/api/bookings/{invoiceRef}` | Logged in | Read a booking and its passenger records |
+| `POST` | `/api/bookings` | Customer | Create booking, line items, passengers, and invoice in one transaction |
+| `PATCH` | `/api/bookings/{invoiceRef}` | Director | Update booking status and/or payment status |
+| `GET` | `/api/dashboard/stats` | Director | Read booking, package, and verified-payment KPI totals |
+| `GET`, `POST` | `/api/inventory` | Director | List or create departures |
+| `PATCH`, `DELETE` | `/api/inventory/{scheduleId}` | Director | Update or remove a departure |
+| `GET` | `/api/passengers` | Director | Search passenger records with booking/customer details; supports `q` |
+| `PATCH` | `/api/passengers/{passengerId}` | Customer / Director | Update an owned passenger record or a director-managed record |
+| `DELETE` | `/api/passengers/{passengerId}` | Director | Remove a passenger record |
+| `POST` | `/api/packages` | Director | Create a tour package |
+| `PATCH`, `DELETE` | `/api/packages/{packageCode}` | Director | Update or remove a package |
 
 `POST /api/bookings` expects `packageCode`, numeric `slotId`, traveler counts (`adults`, `children`, `infants`), optional add-on codes, and an optional `passengers` array. Prices are calculated from the database; the request never controls the invoice total. Booking, line-item, passenger, and remaining-slot writes run in one transaction.
+
+Package create/update bodies use `code` (create only), `nation`, `name`, `dur` (for example `4D3N`), whole-number `base` and `peak` prices, and boolean `active`. The package stores the peak-price surcharge as a template for new peak departures; each departure stores its own surcharge snapshot. Inventory bodies use `packageCode`, `date` (`YYYY-MM-DD`), `season` (`Regular` or `Peak`), `capacity` (1–200), and boolean `active`. Departures with non-cancelled bookings cannot be deleted, and capacity cannot be reduced below seats already reserved.
+
+Booking updates accept `status` (`pending`, `confirmed`, or `cancelled`) and/or `paymentStatus` (`unpaid`, `deposit`, `paid`, or `refunded`). The payment-status control records a director's manual local demo verification in `payments`; it is not a payment processor. Dashboard revenue sums verified payments.
 
 ### Backend setup notes
 
 - Customer records are authorized through the authenticated user-to-client relationship. Director sessions accept `director` and `admin` roles; customer sessions cannot access director-only data.
 - API output is JSON encoded, and the shared `escape_html()` helper is available for any server-rendered output. Browser UI code should continue to use text nodes/textContent for untrusted values.
+- Package and schedule CRUD validates dates, supported nations, prices, season, capacity, and active state on the server. All SQL values are bound as parameters.
 - Never commit `api/config.php` or real passwords. Change the demo credentials before using a non-local deployment.

@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS tour_packages (
   name VARCHAR(100) NOT NULL,
   duration_days INT UNSIGNED NOT NULL,
   base_price DECIMAL(10,2) NOT NULL,
+  peak_surcharge_pct DECIMAL(5,2) NOT NULL DEFAULT 25.00,
   theme VARCHAR(50) NULL,
   max_slots INT UNSIGNED NOT NULL DEFAULT 20,
   description TEXT NULL,
@@ -146,14 +147,14 @@ INSERT IGNORE INTO users (user_id, username, password_hash, email, role) VALUES
 (2,'director@sevennations.test','$2y$10$j76EjJjn/O0tGHeZrkza1u63V3.EjKHYIywdWEZF68c8i6U/9Gpiq','director@sevennations.test','director');
 INSERT IGNORE INTO clients (user_id, full_name, email, phone) VALUES (1,'Demo Traveler','traveler@example.com','+639171234567');
 
-INSERT IGNORE INTO tour_packages (package_id, region_id, package_code, name, duration_days, base_price, theme, max_slots, description, is_active) VALUES
-(1,1,'MOND-01','The City of Freedom Expedition',3,12500,'Anemo',20,'Three days exploring Mondstadt.',TRUE),
-(2,2,'LIYU-02','The Harbor of Stone and Commerce',4,15000,'Geo',20,'Four days in Liyue Harbor.',TRUE),
-(3,3,'INAZ-03','The Realm of Eternal Thunder',4,18000,'Electro',20,'Four days discovering Inazuma.',TRUE),
-(4,4,'SUME-04','The City of Wisdom & Rainforest Retreat',3,14000,'Dendro',20,'Three days in Sumeru.',TRUE),
-(5,5,'FONT-05','The Capital of Justice, Steam, and Aquanics',5,20000,'Hydro',20,'Five days in Fontaine.',TRUE),
-(6,6,'NATL-06','The Land of Ash, Hot Springs, and Valor',4,16500,'Pyro',20,'Four days in Natlan.',TRUE),
-(7,7,'SNEZ-07','The Eternal White Tundra',5,22000,'Cryo',20,'Five days in Snezhnaya.',TRUE);
+INSERT IGNORE INTO tour_packages (package_id, region_id, package_code, name, duration_days, base_price, peak_surcharge_pct, theme, max_slots, description, is_active) VALUES
+(1,1,'MOND-01','The City of Freedom Expedition',3,12500,25,'Anemo',20,'Three days exploring Mondstadt.',TRUE),
+(2,2,'LIYU-02','The Harbor of Stone and Commerce',4,15000,25,'Geo',20,'Four days in Liyue Harbor.',TRUE),
+(3,3,'INAZ-03','The Realm of Eternal Thunder',4,18000,25,'Electro',20,'Four days discovering Inazuma.',TRUE),
+(4,4,'SUME-04','The City of Wisdom & Rainforest Retreat',3,14000,25,'Dendro',20,'Three days in Sumeru.',TRUE),
+(5,5,'FONT-05','The Capital of Justice, Steam, and Aquanics',5,20000,25,'Hydro',20,'Five days in Fontaine.',TRUE),
+(6,6,'NATL-06','The Land of Ash, Hot Springs, and Valor',4,16500,25,'Pyro',20,'Four days in Natlan.',TRUE),
+(7,7,'SNEZ-07','The Eternal White Tundra',5,22000,25,'Cryo',20,'Five days in Snezhnaya.',TRUE);
 
 INSERT IGNORE INTO departure_schedules (package_id, departure_date, return_date, total_slots, slots_remaining, booking_deadline, status, is_peak_season, surcharge_pct) VALUES
 (1,'2027-01-09','2027-01-11',12,12,'2026-12-20 23:59:00','open',FALSE,0),
@@ -163,3 +164,24 @@ INSERT IGNORE INTO departure_schedules (package_id, departure_date, return_date,
 (5,'2027-02-20','2027-02-24',12,12,'2027-01-21 23:59:00','open',TRUE,25),
 (6,'2027-03-20','2027-03-23',12,12,'2027-02-18 23:59:00','open',FALSE,0),
 (7,'2027-04-10','2027-04-14',8,8,'2027-03-11 23:59:00','open',FALSE,0);
+
+INSERT IGNORE INTO bookings
+  (booking_id, client_id, schedule_id, invoice_ref, package_tier, num_adults, num_children,
+   num_infants, total_price, status, payment_deadline, created_at)
+SELECT 1, c.client_id, d.schedule_id, 'SNE-DEMO-0001', 'standard', 1, 0, 0,
+       p.base_price, 'pending', DATE_SUB(CONCAT(d.departure_date, ' 00:00:00'), INTERVAL 30 DAY),
+       '2026-12-01 09:00:00'
+FROM clients c
+JOIN departure_schedules d ON d.package_id = 6 AND d.departure_date = '2027-03-20'
+JOIN tour_packages p ON p.package_id = d.package_id
+WHERE c.email = 'traveler@example.com';
+
+INSERT IGNORE INTO booking_line_items
+  (line_item_id, booking_id, item_type, description, quantity, unit_price, subtotal)
+SELECT 1, booking_id, 'package', 'NATL-06 departure 2027-03-20', 1, total_price, total_price
+FROM bookings WHERE invoice_ref = 'SNE-DEMO-0001';
+
+INSERT IGNORE INTO passengers
+  (passenger_id, booking_id, full_name, passenger_type, birthdate, id_passport, dietary_req, emergency_contact)
+SELECT 1, booking_id, 'Demo Traveler', 'adult', '2000-01-01', 'DEMO1234', NULL, 'Demo Emergency Contact'
+FROM bookings WHERE invoice_ref = 'SNE-DEMO-0001';

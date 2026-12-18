@@ -47,6 +47,15 @@ function require_role(?string $role = null): array
     return $user;
 }
 
+function require_director(): array
+{
+    $user = require_role();
+    if (!in_array($user['role'], ['director', 'admin'], true)) {
+        json_response(['message' => 'You do not have access to this page.'], 403);
+    }
+    return $user;
+}
+
 function clean_string(mixed $value, string $field, int $min, int $max): string
 {
     $value = trim((string)$value);
@@ -88,6 +97,9 @@ function booking_view(PDO $pdo, array $row, bool $withPassengers = false): array
     $paidStmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE booking_id = ? AND status = 'verified'");
     $paidStmt->execute([$row['booking_id']]);
     $paid = (float)$paidStmt->fetchColumn();
+    $refundStmt = $pdo->prepare("SELECT 1 FROM payments WHERE booking_id = ? AND status = 'refunded' LIMIT 1");
+    $refundStmt->execute([$row['booking_id']]);
+    $refunded = (bool)$refundStmt->fetchColumn();
     $departure = new DateTimeImmutable($row['departure_date'] . ' 00:00:00', new DateTimeZone('Asia/Manila'));
     $view = [
         'ref' => $row['invoice_ref'], 'invoice' => $row['invoice_ref'], 'userId' => (int)$row['user_id'],
@@ -96,9 +108,9 @@ function booking_view(PDO $pdo, array $row, bool $withPassengers = false): array
         'duration' => $row['duration_days'] . 'D' . max(0, (int)$row['duration_days'] - 1) . 'N', 'slotId' => (string)$row['schedule_id'],
         'departureDate' => $row['departure_date'], 'season' => $row['is_peak_season'] ? 'Peak' : 'Regular',
         'adults' => (int)$row['num_adults'], 'children' => (int)$row['num_children'], 'infants' => (int)$row['num_infants'],
-        'addons' => [], 'total' => (float)$row['total_price'], 'amountPaid' => $paid,
-        'balance' => max(0, (float)$row['total_price'] - $paid), 'status' => $row['status'],
-        'paymentStatus' => $paid >= (float)$row['total_price'] ? 'paid' : ($paid > 0 ? 'deposit' : 'unpaid'),
+        'addons' => [], 'total' => (float)$row['total_price'], 'amountPaid' => $refunded ? 0 : $paid,
+        'balance' => max(0, (float)$row['total_price'] - ($refunded ? 0 : $paid)), 'status' => $row['status'],
+        'paymentStatus' => $refunded ? 'refunded' : ($paid >= (float)$row['total_price'] ? 'paid' : ($paid > 0 ? 'deposit' : 'unpaid')),
         'createdAt' => $row['created_at'],
         'deadlines' => ['balanceDue' => $departure->modify('-30 days')->format(DateTimeInterface::ATOM), 'passengerLockAt' => $departure->modify('-7 days')->format(DateTimeInterface::ATOM)],
     ];
