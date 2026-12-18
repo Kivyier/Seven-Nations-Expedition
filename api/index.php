@@ -137,7 +137,7 @@ try {
         $total = $fare * $adults + round($fare * .75) * $children + $addonTotal;
         $clientStmt = $pdo->prepare('SELECT client_id FROM clients WHERE user_id = ?'); $clientStmt->execute([$session['user_id']]); $clientId = (int)$clientStmt->fetchColumn();
         $reference = 'SNE-' . date('ymd') . '-' . strtoupper(bin2hex(random_bytes(4)));
-        $deadline = $slot['booking_deadline'];
+        $deadline = (new DateTimeImmutable($slot['departure_date'], new DateTimeZone('Asia/Manila')))->modify('-30 days')->format('Y-m-d H:i:s');
         $stmt = $pdo->prepare("INSERT INTO bookings (client_id, schedule_id, invoice_ref, num_adults, num_children, num_infants, total_price, status, payment_deadline, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, NOW())");
         $stmt->execute([$clientId, $slot['schedule_id'], $reference, $adults, $children, $infants, $total, $deadline]);
         $bookingId = (int)$pdo->lastInsertId();
