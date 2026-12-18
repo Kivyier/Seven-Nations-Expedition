@@ -116,6 +116,7 @@ CREATE TABLE IF NOT EXISTS passengers (
   id_passport VARCHAR(50) NULL,
   dietary_req VARCHAR(255) NULL,
   emergency_contact VARCHAR(255) NULL,
+  emergency_phone VARCHAR(30) NULL,
   CONSTRAINT fk_passenger_booking FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 

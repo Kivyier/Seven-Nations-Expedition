@@ -9,11 +9,14 @@ This branch contains the PHP 8+ / MySQL backend for customer authentication and 
 3. Copy `api/config.example.php` to `api/config.php` and set the MySQL host, database, username, and password for your Laragon installation. `api/config.php` is ignored by Git.
 4. Open `http://localhost/Seven-Nations-Expedition/html/index.html`. The pages use same-origin requests to `api/`; Apache `mod_rewrite` and `AllowOverride All` must be enabled for the API routes.
 
-If you are upgrading a database created before this director CRUD branch, add the package-level peak-price template before using the updated API:
+If you are upgrading a database created before these API updates, add any missing columns before using the updated API. Run only the `ALTER TABLE` statements for columns that are not already present:
 
 ```sql
 ALTER TABLE tour_packages
   ADD COLUMN peak_surcharge_pct DECIMAL(5,2) NOT NULL DEFAULT 25.00;
+
+ALTER TABLE passengers
+  ADD COLUMN emergency_phone VARCHAR(30) NULL;
 ```
 
 Local sample accounts (seeded by the SQL import):
@@ -47,6 +50,8 @@ All requests and responses use JSON and PHP session cookies (`HttpOnly`, `SameSi
 | `PATCH`, `DELETE` | `/api/packages/{packageCode}` | Director | Update or remove a package |
 
 `POST /api/bookings` expects `packageCode`, numeric `slotId`, traveler counts (`adults`, `children`, `infants`), optional add-on codes, and an optional `passengers` array. Prices are calculated from the database; the request never controls the invoice total. Booking, line-item, passenger, and remaining-slot writes run in one transaction.
+
+Passenger reads and updates include separate emergency-contact name and phone fields; booking add-ons are read back from the saved booking line items.
 
 Package create/update bodies use `code` (create only), `nation`, `name`, `dur` (for example `4D3N`), whole-number `base` and `peak` prices, and boolean `active`. The package stores the peak-price surcharge as a template for new peak departures; each departure stores its own surcharge snapshot. Inventory bodies use `packageCode`, `date` (`YYYY-MM-DD`), `season` (`Regular` or `Peak`), `capacity` (1–200), and boolean `active`. Departures with non-cancelled bookings cannot be deleted, and capacity cannot be reduced below seats already reserved.
 

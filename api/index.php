@@ -178,7 +178,7 @@ try {
     if ($method === 'GET' && $path === '/passengers') {
         require_director();
         $sql = 'SELECT pax.passenger_id, pax.full_name, pax.passenger_type, pax.birthdate,
-                pax.id_passport, pax.dietary_req, pax.emergency_contact, b.invoice_ref,
+                pax.id_passport, pax.dietary_req, pax.emergency_contact, pax.emergency_phone, b.invoice_ref,
                 c.full_name AS customer_name, d.departure_date
             FROM passengers pax
             JOIN bookings b ON b.booking_id = pax.booking_id
@@ -205,7 +205,7 @@ try {
             'idNumber' => $p['id_passport'],
             'diet' => $p['dietary_req'],
             'emergencyName' => $p['emergency_contact'],
-            'emergencyPhone' => '',
+            'emergencyPhone' => $p['emergency_phone'] ?? '',
         ], $stmt->fetchAll());
         json_response($passengers);
     }
@@ -342,7 +342,7 @@ try {
         $stmt = $pdo->prepare("SELECT d.*, p.package_code, p.base_price, p.package_id FROM departure_schedules d JOIN tour_packages p ON p.package_id = d.package_id WHERE p.package_code = ? AND d.schedule_id = ? AND p.is_active = 1 FOR UPDATE");
         $stmt->execute([(string)($body['packageCode'] ?? ''), (int)($body['slotId'] ?? 0)]);
         $slot = $stmt->fetch();
-        if (!$slot || $slot['status'] !== 'open' || $slot['departure_date'] < today_manila() || strtotime($slot['booking_deadline']) < time()) { $pdo->rollBack(); json_response(['message' => 'This departure is closed for booking.', 'field' => 'slotId'], 422); }
+        if (!$slot || $slot['status'] !== 'open' || $slot['departure_date'] < today_manila() || !deadline_is_open($slot['booking_deadline'])) { $pdo->rollBack(); json_response(['message' => 'This departure is closed for booking.', 'field' => 'slotId'], 422); }
         $seats = $adults + $children;
         if ($seats > (int)$slot['slots_remaining']) { $pdo->rollBack(); json_response(['message' => 'There are not enough seats left on this departure.', 'field' => 'adults'], 409); }
         $fare = (float)$slot['base_price'] * (1 + (float)$slot['surcharge_pct'] / 100);
@@ -385,13 +385,17 @@ try {
         if ($session['role'] === 'customer' && (new DateTimeImmutable('now', new DateTimeZone('Asia/Manila'))) >= (new DateTimeImmutable($booking['departure_date'], new DateTimeZone('Asia/Manila')))->modify('-7 days')) json_response(['message' => 'Passenger details are locked within 7 days of departure.'], 409);
         $fullName = clean_string($body['name'] ?? trim((string)($body['firstName'] ?? '') . ' ' . (string)($body['lastName'] ?? '')), 'name', 2, 100);
         $dob = trim((string)($body['dob'] ?? '')); $passport = trim((string)($body['idNumber'] ?? ''));
+        $emergencyName = trim((string)($body['emergencyName'] ?? ''));
+        $emergencyPhone = trim((string)($body['emergencyPhone'] ?? ''));
         if ($dob !== '' && (!preg_match('/^\\d{4}-\\d{2}-\\d{2}$/', $dob) || $dob > today_manila())) json_response(['message' => 'Enter a valid date of birth.', 'field' => 'dob'], 422);
         if ($passport !== '' && !preg_match('/^[A-Za-z0-9-]{4,30}$/', $passport)) json_response(['message' => 'ID or passport number should be 4 to 30 letters or digits.', 'field' => 'idNumber'], 422);
-        $stmt = $pdo->prepare('UPDATE passengers SET full_name = ?, birthdate = NULLIF(?, \'\'), id_passport = NULLIF(?, \'\'), dietary_req = ?, emergency_contact = ? WHERE passenger_id = ?');
-        $stmt->execute([$fullName, $dob, $passport, mb_substr(trim((string)($body['diet'] ?? '')), 0, 255), trim((string)($body['emergencyName'] ?? '')), $id]);
-        $stmt = $pdo->prepare('SELECT passenger_id, full_name, passenger_type, birthdate, id_passport, dietary_req, emergency_contact FROM passengers WHERE passenger_id = ?');
+        if (mb_strlen($emergencyName) > 80) json_response(['message' => 'Emergency contact name is too long.', 'field' => 'emergencyName'], 422);
+        if ($emergencyPhone !== '' && !preg_match('/^\\+?[0-9 ()-]{7,30}$/', $emergencyPhone)) json_response(['message' => 'Enter a valid emergency contact number.', 'field' => 'emergencyPhone'], 422);
+        $stmt = $pdo->prepare('UPDATE passengers SET full_name = ?, birthdate = NULLIF(?, \'\'), id_passport = NULLIF(?, \'\'), dietary_req = ?, emergency_contact = ?, emergency_phone = NULLIF(?, \'\') WHERE passenger_id = ?');
+        $stmt->execute([$fullName, $dob, $passport, mb_substr(trim((string)($body['diet'] ?? '')), 0, 255), $emergencyName, $emergencyPhone, $id]);
+        $stmt = $pdo->prepare('SELECT passenger_id, full_name, passenger_type, birthdate, id_passport, dietary_req, emergency_contact, emergency_phone FROM passengers WHERE passenger_id = ?');
         $stmt->execute([$id]); $p = $stmt->fetch();
-        json_response(['id' => (string)$p['passenger_id'], 'name' => $p['full_name'], 'type' => $p['passenger_type'], 'dob' => $p['birthdate'], 'idNumber' => $p['id_passport'], 'diet' => $p['dietary_req'], 'emergencyName' => $p['emergency_contact']]);
+        json_response(['id' => (string)$p['passenger_id'], 'name' => $p['full_name'], 'type' => $p['passenger_type'], 'dob' => $p['birthdate'], 'idNumber' => $p['id_passport'], 'diet' => $p['dietary_req'], 'emergencyName' => $p['emergency_contact'], 'emergencyPhone' => $p['emergency_phone']]);
     }
     if ($method === 'DELETE' && preg_match('#^/passengers/([^/]+)$#', $path, $match)) {
         require_director();
@@ -673,6 +677,6 @@ function slot_view(array $slot, array $package): array
         'remaining' => $remaining, 'booked' => $capacity - $remaining, 'bookingsCount' => 0,
         'active' => $slot['status'] === 'open', 'packageActive' => (bool)($package['is_active'] ?? true), 'isPast' => $past,
         'fare' => round((float)($package['base_price'] ?? 0) * (1 + (float)$slot['surcharge_pct'] / 100), 2),
-        'bookable' => $slot['status'] === 'open' && !empty($package['is_active'] ?? true) && !$past && $remaining > 0 && strtotime($slot['booking_deadline']) >= time(),
+        'bookable' => $slot['status'] === 'open' && !empty($package['is_active'] ?? true) && !$past && $remaining > 0 && deadline_is_open($slot['booking_deadline']),
     ];
 }
