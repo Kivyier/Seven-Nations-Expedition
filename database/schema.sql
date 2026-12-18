@@ -2,11 +2,7 @@
 CREATE DATABASE IF NOT EXISTS seven_nations_expedition CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE seven_nations_expedition;
 
-SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS payments, passengers, booking_line_items, bookings, departure_schedules, tour_packages, inquiries, clients, users, regions;
-SET FOREIGN_KEY_CHECKS = 1;
-
-CREATE TABLE regions (
+CREATE TABLE IF NOT EXISTS regions (
   region_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(50) NOT NULL UNIQUE,
   element VARCHAR(30) NOT NULL,
@@ -14,7 +10,7 @@ CREATE TABLE regions (
   hero_image VARCHAR(255) NULL
 ) ENGINE=InnoDB;
 
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
   user_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   username VARCHAR(50) NOT NULL UNIQUE,
   password_hash VARCHAR(255) NOT NULL,
@@ -25,7 +21,7 @@ CREATE TABLE users (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
-CREATE TABLE clients (
+CREATE TABLE IF NOT EXISTS clients (
   client_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id INT UNSIGNED NOT NULL UNIQUE,
   full_name VARCHAR(100) NOT NULL,
@@ -38,7 +34,7 @@ CREATE TABLE clients (
   CONSTRAINT fk_clients_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
-CREATE TABLE inquiries (
+CREATE TABLE IF NOT EXISTS inquiries (
   inquiry_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   client_id INT UNSIGNED NULL,
   region_id INT UNSIGNED NOT NULL,
@@ -49,7 +45,7 @@ CREATE TABLE inquiries (
   CONSTRAINT fk_inquiries_region FOREIGN KEY (region_id) REFERENCES regions(region_id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE tour_packages (
+CREATE TABLE IF NOT EXISTS tour_packages (
   package_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   region_id INT UNSIGNED NOT NULL,
   package_code VARCHAR(20) NOT NULL UNIQUE,
@@ -64,7 +60,7 @@ CREATE TABLE tour_packages (
   CONSTRAINT chk_package_price CHECK (base_price >= 0)
 ) ENGINE=InnoDB;
 
-CREATE TABLE departure_schedules (
+CREATE TABLE IF NOT EXISTS departure_schedules (
   schedule_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   package_id INT UNSIGNED NOT NULL,
   departure_date DATE NOT NULL,
@@ -80,7 +76,7 @@ CREATE TABLE departure_schedules (
   CONSTRAINT chk_schedule_slots CHECK (slots_remaining <= total_slots)
 ) ENGINE=InnoDB;
 
-CREATE TABLE bookings (
+CREATE TABLE IF NOT EXISTS bookings (
   booking_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   client_id INT UNSIGNED NOT NULL,
   schedule_id INT UNSIGNED NOT NULL,
@@ -99,7 +95,7 @@ CREATE TABLE bookings (
   CONSTRAINT fk_bookings_processor FOREIGN KEY (processed_by) REFERENCES users(user_id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
-CREATE TABLE booking_line_items (
+CREATE TABLE IF NOT EXISTS booking_line_items (
   line_item_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   booking_id INT UNSIGNED NOT NULL,
   item_type ENUM('package','addon','fee') NOT NULL,
@@ -110,7 +106,7 @@ CREATE TABLE booking_line_items (
   CONSTRAINT fk_line_booking FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
-CREATE TABLE passengers (
+CREATE TABLE IF NOT EXISTS passengers (
   passenger_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   booking_id INT UNSIGNED NOT NULL,
   full_name VARCHAR(100) NOT NULL DEFAULT '',
@@ -122,7 +118,7 @@ CREATE TABLE passengers (
   CONSTRAINT fk_passenger_booking FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
-CREATE TABLE payments (
+CREATE TABLE IF NOT EXISTS payments (
   payment_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   booking_id INT UNSIGNED NOT NULL,
   method ENUM('cash','bank_transfer','card','online') NOT NULL,
@@ -135,7 +131,7 @@ CREATE TABLE payments (
   CONSTRAINT fk_payment_verifier FOREIGN KEY (verified_by) REFERENCES users(user_id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
-INSERT INTO regions (name, element, description, hero_image) VALUES
+INSERT IGNORE INTO regions (name, element, description, hero_image) VALUES
 ('Mondstadt','Anemo','The City of Freedom','mond-1.jpg'),
 ('Liyue','Geo','The Harbor of Stone and Commerce','liyue-1.jpg'),
 ('Inazuma','Electro','The Realm of Eternal Thunder','inazuma-1.jpg'),
@@ -145,12 +141,12 @@ INSERT INTO regions (name, element, description, hero_image) VALUES
 ('Snezhnaya','Cryo','The Eternal White Tundra','snezhnaya-1.jpg');
 
 -- Local demo accounts: traveler@example.com / Travel2026; director@sevennations.test / Director2026
-INSERT INTO users (user_id, username, password_hash, email, role) VALUES
+INSERT IGNORE INTO users (user_id, username, password_hash, email, role) VALUES
 (1,'traveler@example.com','$2y$10$jwVHD8WLm6.xRxSDGpB4L.CMwdxHAwQPvmjSSLQOTWWPbhZK5peMe','traveler@example.com','customer'),
 (2,'director@sevennations.test','$2y$10$j76EjJjn/O0tGHeZrkza1u63V3.EjKHYIywdWEZF68c8i6U/9Gpiq','director@sevennations.test','director');
-INSERT INTO clients (user_id, full_name, email, phone) VALUES (1,'Demo Traveler','traveler@example.com','+639171234567');
+INSERT IGNORE INTO clients (user_id, full_name, email, phone) VALUES (1,'Demo Traveler','traveler@example.com','+639171234567');
 
-INSERT INTO tour_packages (package_id, region_id, package_code, name, duration_days, base_price, theme, max_slots, description, is_active) VALUES
+INSERT IGNORE INTO tour_packages (package_id, region_id, package_code, name, duration_days, base_price, theme, max_slots, description, is_active) VALUES
 (1,1,'MOND-01','The City of Freedom Expedition',3,12500,'Anemo',20,'Three days exploring Mondstadt.',TRUE),
 (2,2,'LIYU-02','The Harbor of Stone and Commerce',4,15000,'Geo',20,'Four days in Liyue Harbor.',TRUE),
 (3,3,'INAZ-03','The Realm of Eternal Thunder',4,18000,'Electro',20,'Four days discovering Inazuma.',TRUE),
@@ -159,7 +155,7 @@ INSERT INTO tour_packages (package_id, region_id, package_code, name, duration_d
 (6,6,'NATL-06','The Land of Ash, Hot Springs, and Valor',4,16500,'Pyro',20,'Four days in Natlan.',TRUE),
 (7,7,'SNEZ-07','The Eternal White Tundra',5,22000,'Cryo',20,'Five days in Snezhnaya.',TRUE);
 
-INSERT INTO departure_schedules (package_id, departure_date, return_date, total_slots, slots_remaining, booking_deadline, status, is_peak_season, surcharge_pct) VALUES
+INSERT IGNORE INTO departure_schedules (package_id, departure_date, return_date, total_slots, slots_remaining, booking_deadline, status, is_peak_season, surcharge_pct) VALUES
 (1,'2027-01-09','2027-01-11',12,12,'2026-12-20 23:59:00','open',FALSE,0),
 (2,'2027-02-06','2027-02-09',8,8,'2027-01-07 23:59:00','open',FALSE,0),
 (3,'2027-01-09','2027-01-12',12,12,'2026-12-10 23:59:00','open',TRUE,25),
