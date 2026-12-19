@@ -47,6 +47,15 @@ function require_role(?string $role = null): array
     return $user;
 }
 
+function require_director(): array
+{
+    $user = require_role();
+    if (!in_array($user['role'], ['director', 'admin'], true)) {
+        json_response(['message' => 'You do not have access to this page.'], 403);
+    }
+    return $user;
+}
+
 function clean_string(mixed $value, string $field, int $min, int $max): string
 {
     $value = trim((string)$value);
@@ -64,6 +73,12 @@ function public_user(array $user): array
 function today_manila(): string
 {
     return (new DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->format('Y-m-d');
+}
+
+function deadline_is_open(string $deadline): bool
+{
+    $manila = new DateTimeZone('Asia/Manila');
+    return new DateTimeImmutable($deadline, $manila) >= new DateTimeImmutable('now', $manila);
 }
 
 function route_path(): string
@@ -88,6 +103,12 @@ function booking_view(PDO $pdo, array $row, bool $withPassengers = false): array
     $paidStmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE booking_id = ? AND status = 'verified'");
     $paidStmt->execute([$row['booking_id']]);
     $paid = (float)$paidStmt->fetchColumn();
+    $refundStmt = $pdo->prepare("SELECT 1 FROM payments WHERE booking_id = ? AND status = 'refunded' LIMIT 1");
+    $refundStmt->execute([$row['booking_id']]);
+    $refunded = (bool)$refundStmt->fetchColumn();
+    $addonsStmt = $pdo->prepare("SELECT description, quantity, unit_price FROM booking_line_items
+        WHERE booking_id = ? AND item_type = 'addon' ORDER BY line_item_id");
+    $addonsStmt->execute([$row['booking_id']]);
     $departure = new DateTimeImmutable($row['departure_date'] . ' 00:00:00', new DateTimeZone('Asia/Manila'));
     $view = [
         'ref' => $row['invoice_ref'], 'invoice' => $row['invoice_ref'], 'userId' => (int)$row['user_id'],
@@ -96,20 +117,26 @@ function booking_view(PDO $pdo, array $row, bool $withPassengers = false): array
         'duration' => $row['duration_days'] . 'D' . max(0, (int)$row['duration_days'] - 1) . 'N', 'slotId' => (string)$row['schedule_id'],
         'departureDate' => $row['departure_date'], 'season' => $row['is_peak_season'] ? 'Peak' : 'Regular',
         'adults' => (int)$row['num_adults'], 'children' => (int)$row['num_children'], 'infants' => (int)$row['num_infants'],
-        'addons' => [], 'total' => (float)$row['total_price'], 'amountPaid' => $paid,
-        'balance' => max(0, (float)$row['total_price'] - $paid), 'status' => $row['status'],
-        'paymentStatus' => $paid >= (float)$row['total_price'] ? 'paid' : ($paid > 0 ? 'deposit' : 'unpaid'),
+        'addons' => array_map(static fn($item) => [
+            'label' => $item['description'],
+            'price' => (float)$item['unit_price'],
+        ], $addonsStmt->fetchAll()),
+        'total' => (float)$row['total_price'], 'amountPaid' => $refunded ? 0 : $paid,
+        'balance' => max(0, (float)$row['total_price'] - ($refunded ? 0 : $paid)), 'status' => $row['status'],
+        'paymentStatus' => $refunded ? 'refunded' : ($paid >= (float)$row['total_price'] ? 'paid' : ($paid > 0 ? 'deposit' : 'unpaid')),
         'createdAt' => $row['created_at'],
         'deadlines' => ['balanceDue' => $departure->modify('-30 days')->format(DateTimeInterface::ATOM), 'passengerLockAt' => $departure->modify('-7 days')->format(DateTimeInterface::ATOM)],
     ];
     if ($withPassengers) {
-        $stmt = $pdo->prepare('SELECT passenger_id, full_name, passenger_type, birthdate, id_passport, dietary_req, emergency_contact FROM passengers WHERE booking_id = ? ORDER BY passenger_id');
+        $stmt = $pdo->prepare('SELECT passenger_id, full_name, passenger_type, birthdate, id_passport,
+            dietary_req, emergency_contact, emergency_phone FROM passengers WHERE booking_id = ? ORDER BY passenger_id');
         $stmt->execute([$row['booking_id']]);
         $view['passengers'] = array_map(static fn($p) => [
             'id' => (string)$p['passenger_id'], 'name' => $p['full_name'], 'firstName' => strtok($p['full_name'], ' ') ?: '',
             'lastName' => trim(substr($p['full_name'], strlen(strtok($p['full_name'], ' ') ?: ''))),
             'type' => $p['passenger_type'], 'dob' => $p['birthdate'], 'idNumber' => $p['id_passport'],
-            'diet' => $p['dietary_req'], 'emergencyName' => $p['emergency_contact'], 'emergencyPhone' => '',
+            'diet' => $p['dietary_req'], 'emergencyName' => $p['emergency_contact'],
+            'emergencyPhone' => $p['emergency_phone'] ?? '',
         ], $stmt->fetchAll());
     }
     return $view;
