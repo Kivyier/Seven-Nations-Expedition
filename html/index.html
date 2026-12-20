@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#083b47">
   <title>Seven Nations Expedition – Book your next trip</title>
   <link rel="stylesheet" href="../css/style.css">
-  <script>window.SNE_API_BASE = '..';</script>
+  <script>window.SNE_API_BASE = location.protocol === 'file:' ? null : '..';</script>
   <script src="../js/main.js" defer></script>
 </head>
 <body>

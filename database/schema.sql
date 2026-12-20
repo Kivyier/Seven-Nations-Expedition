@@ -147,47 +147,167 @@ INSERT IGNORE INTO regions (name, element, description, hero_image) VALUES
 ('Natlan','Pyro','The Land of Ash and Valor','natlan-1.jpg'),
 ('Snezhnaya','Cryo','The Eternal White Tundra','snezhnaya-1.jpg');
 
--- Local demo accounts: traveler@example.com / Travel2026; director@sevennations.test / Director2026
-INSERT IGNORE INTO users (user_id, username, password_hash, email, role) VALUES
-(1,'traveler@example.com','$2y$10$jwVHD8WLm6.xRxSDGpB4L.CMwdxHAwQPvmjSSLQOTWWPbhZK5peMe','traveler@example.com','customer'),
-(2,'director@sevennations.test','$2y$10$j76EjJjn/O0tGHeZrkza1u63V3.EjKHYIywdWEZF68c8i6U/9Gpiq','director@sevennations.test','director');
-INSERT IGNORE INTO clients (user_id, full_name, email, phone) VALUES (1,'Demo Traveler','traveler@example.com','+639171234567');
+INSERT IGNORE INTO tour_packages
+  (region_id, package_code, name, duration_days, base_price, peak_surcharge_pct, theme, max_slots, is_active)
+SELECT r.region_id, seed.package_code, seed.name, seed.duration_days, seed.base_price,
+       25.00, r.element, 20, TRUE
+FROM (
+  SELECT 'Mondstadt' AS region_name, 'MOND-01' AS package_code, 'The City of Freedom Expedition' AS name, 3 AS duration_days, 12500.00 AS base_price
+  UNION ALL SELECT 'Liyue', 'LIYU-02', 'The Harbor of Stone and Commerce', 4, 15000.00
+  UNION ALL SELECT 'Inazuma', 'INAZ-03', 'The Realm of Eternal Thunder', 4, 18000.00
+  UNION ALL SELECT 'Sumeru', 'SUME-04', 'The City of Wisdom & Rainforest Retreat', 3, 14000.00
+  UNION ALL SELECT 'Fontaine', 'FONT-05', 'The Capital of Justice, Steam, and Aquanics', 5, 20000.00
+  UNION ALL SELECT 'Natlan', 'NATL-06', 'The Land of Ash, Hot Springs, and Valor', 4, 16500.00
+  UNION ALL SELECT 'Snezhnaya', 'SNEZ-07', 'The Eternal White Tundra', 5, 22000.00
+) AS seed
+JOIN regions r ON r.name = seed.region_name;
 
-INSERT IGNORE INTO tour_packages (package_id, region_id, package_code, name, duration_days, base_price, peak_surcharge_pct, theme, max_slots, description, is_active) VALUES
-(1,1,'MOND-01','The City of Freedom Expedition',3,12500,25,'Anemo',20,'Three days exploring Mondstadt.',TRUE),
-(2,2,'LIYU-02','The Harbor of Stone and Commerce',4,15000,25,'Geo',20,'Four days in Liyue Harbor.',TRUE),
-(3,3,'INAZ-03','The Realm of Eternal Thunder',4,18000,25,'Electro',20,'Four days discovering Inazuma.',TRUE),
-(4,4,'SUME-04','The City of Wisdom & Rainforest Retreat',3,14000,25,'Dendro',20,'Three days in Sumeru.',TRUE),
-(5,5,'FONT-05','The Capital of Justice, Steam, and Aquanics',5,20000,25,'Hydro',20,'Five days in Fontaine.',TRUE),
-(6,6,'NATL-06','The Land of Ash, Hot Springs, and Valor',4,16500,25,'Pyro',20,'Four days in Natlan.',TRUE),
-(7,7,'SNEZ-07','The Eternal White Tundra',5,22000,25,'Cryo',20,'Five days in Snezhnaya.',TRUE);
+-- Demo customers use Travel2026; the Director uses Director2026.
+INSERT IGNORE INTO users (username, password_hash, email, role) VALUES
+('traveler@example.com','$2y$10$jwVHD8WLm6.xRxSDGpB4L.CMwdxHAwQPvmjSSLQOTWWPbhZK5peMe','traveler@example.com','customer'),
+('director@sevennations.test','$2y$10$j76EjJjn/O0tGHeZrkza1u63V3.EjKHYIywdWEZF68c8i6U/9Gpiq','director@sevennations.test','director'),
+('maria.santos@example.com','$2y$10$jwVHD8WLm6.xRxSDGpB4L.CMwdxHAwQPvmjSSLQOTWWPbhZK5peMe','maria.santos@example.com','customer'),
+('juan.delacruz@example.com','$2y$10$jwVHD8WLm6.xRxSDGpB4L.CMwdxHAwQPvmjSSLQOTWWPbhZK5peMe','juan.delacruz@example.com','customer'),
+('aiko.tanaka@example.com','$2y$10$jwVHD8WLm6.xRxSDGpB4L.CMwdxHAwQPvmjSSLQOTWWPbhZK5peMe','aiko.tanaka@example.com','customer');
 
-INSERT IGNORE INTO departure_schedules (package_id, departure_date, return_date, total_slots, slots_remaining, booking_deadline, status, is_peak_season, surcharge_pct) VALUES
-(1,'2027-01-09','2027-01-11',12,12,'2026-12-20 23:59:00','open',FALSE,0),
-(2,'2027-02-06','2027-02-09',8,8,'2027-01-07 23:59:00','open',FALSE,0),
-(3,'2027-01-09','2027-01-12',12,12,'2026-12-10 23:59:00','open',TRUE,25),
-(4,'2027-03-06','2027-03-08',5,5,'2027-02-04 23:59:00','open',FALSE,0),
-(5,'2027-02-20','2027-02-24',12,12,'2027-01-21 23:59:00','open',TRUE,25),
-(6,'2027-03-20','2027-03-23',12,12,'2027-02-18 23:59:00','open',FALSE,0),
-(7,'2027-04-10','2027-04-14',8,8,'2027-03-11 23:59:00','open',FALSE,0);
+INSERT IGNORE INTO clients (user_id, full_name, email, phone)
+SELECT user_id, 'Demo Traveler', email, '+639171234567' FROM users WHERE email = 'traveler@example.com' AND role = 'customer';
+INSERT IGNORE INTO clients (user_id, full_name, email, phone)
+SELECT user_id, 'Maria Santos', email, '+639181112233' FROM users WHERE email = 'maria.santos@example.com' AND role = 'customer';
+INSERT IGNORE INTO clients (user_id, full_name, email, phone)
+SELECT user_id, 'Juan Dela Cruz', email, '+639195556677' FROM users WHERE email = 'juan.delacruz@example.com' AND role = 'customer';
+INSERT IGNORE INTO clients (user_id, full_name, email, phone)
+SELECT user_id, 'Aiko Tanaka', email, '+639204448899' FROM users WHERE email = 'aiko.tanaka@example.com' AND role = 'customer';
+
+INSERT IGNORE INTO departure_schedules
+  (package_id, departure_date, return_date, total_slots, slots_remaining, booking_deadline, status, is_peak_season, surcharge_pct)
+SELECT p.package_id, seed.departure_date,
+       DATE_ADD(seed.departure_date, INTERVAL p.duration_days - 1 DAY),
+       seed.total_slots, seed.total_slots,
+       CONCAT(DATE_SUB(seed.departure_date, INTERVAL 30 DAY), ' 23:59:59'),
+       'open', seed.is_peak_season,
+       IF(seed.is_peak_season, p.peak_surcharge_pct, 0)
+FROM (
+  SELECT 'MOND-01' AS package_code, '2027-01-09' AS departure_date, 12 AS total_slots, FALSE AS is_peak_season
+  UNION ALL SELECT 'MOND-01', '2027-03-13', 12, FALSE
+  UNION ALL SELECT 'LIYU-02', '2027-02-06', 8, FALSE
+  UNION ALL SELECT 'LIYU-02', '2027-04-10', 12, FALSE
+  UNION ALL SELECT 'INAZ-03', '2027-01-09', 12, TRUE
+  UNION ALL SELECT 'INAZ-03', '2027-05-15', 10, TRUE
+  UNION ALL SELECT 'SUME-04', '2027-03-06', 5, FALSE
+  UNION ALL SELECT 'SUME-04', '2027-05-22', 10, TRUE
+  UNION ALL SELECT 'FONT-05', '2027-02-20', 12, TRUE
+  UNION ALL SELECT 'FONT-05', '2027-06-05', 12, FALSE
+  UNION ALL SELECT 'NATL-06', '2027-03-20', 12, FALSE
+  UNION ALL SELECT 'NATL-06', '2027-06-19', 12, TRUE
+  UNION ALL SELECT 'SNEZ-07', '2027-04-10', 8, FALSE
+  UNION ALL SELECT 'SNEZ-07', '2027-07-03', 10, FALSE
+) AS seed
+JOIN tour_packages p ON p.package_code = seed.package_code;
 
 INSERT IGNORE INTO bookings
-  (booking_id, client_id, schedule_id, invoice_ref, package_tier, num_adults, num_children,
+  (client_id, schedule_id, processed_by, invoice_ref, package_tier, num_adults, num_children,
    num_infants, total_price, status, payment_deadline, created_at)
-SELECT 1, c.client_id, d.schedule_id, 'SNE-DEMO-0001', 'standard', 1, 0, 0,
-       p.base_price, 'pending', DATE_SUB(CONCAT(d.departure_date, ' 00:00:00'), INTERVAL 30 DAY),
-       '2026-12-01 09:00:00'
-FROM clients c
-JOIN departure_schedules d ON d.package_id = 6 AND d.departure_date = '2027-03-20'
-JOIN tour_packages p ON p.package_id = d.package_id
-WHERE c.email = 'traveler@example.com';
+SELECT c.client_id, d.schedule_id,
+       CASE WHEN sample.status = 'pending' THEN NULL ELSE director.user_id END,
+       sample.invoice_ref, sample.package_tier, sample.num_adults, sample.num_children,
+       sample.num_infants, sample.total_price, sample.status,
+       DATE_SUB(CONCAT(d.departure_date, ' 00:00:00'), INTERVAL 30 DAY), sample.created_at
+FROM (
+  SELECT 'SNE-DEMO-0001' AS invoice_ref, 'traveler@example.com' AS email, 'NATL-06' AS package_code, '2027-03-20' AS departure_date, 'standard' AS package_tier, 1 AS num_adults, 0 AS num_children, 0 AS num_infants, 16500.00 AS total_price, 'pending' AS status, '2026-12-01 09:00:00' AS created_at
+  UNION ALL SELECT 'SNE-DEMO-0002', 'maria.santos@example.com', 'LIYU-02', '2027-02-06', 'premium', 2, 1, 0, 46800.00, 'confirmed', '2026-12-03 14:20:00'
+  UNION ALL SELECT 'SNE-DEMO-0003', 'juan.delacruz@example.com', 'SNEZ-07', '2027-04-10', 'standard', 1, 1, 0, 39100.00, 'pending', '2026-12-05 11:30:00'
+  UNION ALL SELECT 'SNE-DEMO-0004', 'aiko.tanaka@example.com', 'FONT-05', '2027-02-20', 'luxury', 2, 0, 0, 58500.00, 'confirmed', '2026-11-28 08:15:00'
+  UNION ALL SELECT 'SNE-DEMO-0005', 'maria.santos@example.com', 'MOND-01', '2027-01-09', 'standard', 1, 0, 0, 12500.00, 'cancelled', '2026-11-15 11:30:00'
+  UNION ALL SELECT 'SNE-DEMO-0006', 'traveler@example.com', 'SUME-04', '2027-03-06', 'standard', 2, 1, 0, 40400.00, 'confirmed', '2026-12-08 16:45:00'
+  UNION ALL SELECT 'SNE-DEMO-0007', 'juan.delacruz@example.com', 'NATL-06', '2027-06-19', 'standard', 1, 0, 0, 20625.00, 'pending', '2026-12-09 10:20:00'
+) AS sample
+JOIN clients c ON c.email = sample.email
+JOIN tour_packages p ON p.package_code = sample.package_code
+JOIN departure_schedules d ON d.package_id = p.package_id AND d.departure_date = sample.departure_date
+JOIN users director ON director.email = 'director@sevennations.test' AND director.role = 'director';
 
-INSERT IGNORE INTO booking_line_items
-  (line_item_id, booking_id, item_type, description, quantity, unit_price, subtotal)
-SELECT 1, booking_id, 'package', 'NATL-06 departure 2027-03-20', 1, total_price, total_price
-FROM bookings WHERE invoice_ref = 'SNE-DEMO-0001';
+INSERT INTO booking_line_items (booking_id, item_type, description, quantity, unit_price, subtotal)
+SELECT b.booking_id, sample.item_type, sample.description, sample.quantity, sample.unit_price, sample.subtotal
+FROM (
+  SELECT 'SNE-DEMO-0001' AS invoice_ref, 'package' AS item_type, 'NATL-06 departure 2027-03-20' AS description, 1 AS quantity, 16500.00 AS unit_price, 16500.00 AS subtotal
+  UNION ALL SELECT 'SNE-DEMO-0002', 'package', 'LIYU-02 Comfort adult fare', 2, 16800.00, 33600.00
+  UNION ALL SELECT 'SNE-DEMO-0002', 'package', 'LIYU-02 child fare', 1, 12600.00, 12600.00
+  UNION ALL SELECT 'SNE-DEMO-0002', 'addon', 'Airport transfers', 1, 600.00, 600.00
+  UNION ALL SELECT 'SNE-DEMO-0003', 'package', 'SNEZ-07 Standard adult fare', 1, 22000.00, 22000.00
+  UNION ALL SELECT 'SNE-DEMO-0003', 'package', 'SNEZ-07 child fare', 1, 16500.00, 16500.00
+  UNION ALL SELECT 'SNE-DEMO-0003', 'addon', 'Airport transfers', 1, 600.00, 600.00
+  UNION ALL SELECT 'SNE-DEMO-0004', 'package', 'FONT-05 Premium peak adult fare', 2, 28500.00, 57000.00
+  UNION ALL SELECT 'SNE-DEMO-0004', 'addon', 'Single-occupancy supplement', 1, 1500.00, 1500.00
+  UNION ALL SELECT 'SNE-DEMO-0005', 'package', 'MOND-01 departure 2027-01-09', 1, 12500.00, 12500.00
+  UNION ALL SELECT 'SNE-DEMO-0006', 'package', 'SUME-04 Standard adult fare', 2, 14000.00, 28000.00
+  UNION ALL SELECT 'SNE-DEMO-0006', 'package', 'SUME-04 child fare', 1, 10500.00, 10500.00
+  UNION ALL SELECT 'SNE-DEMO-0006', 'addon', 'Extra night stay', 1, 1900.00, 1900.00
+  UNION ALL SELECT 'SNE-DEMO-0007', 'package', 'NATL-06 Peak adult fare', 1, 20625.00, 20625.00
+) AS sample
+JOIN bookings b ON b.invoice_ref = sample.invoice_ref
+WHERE NOT EXISTS (
+  SELECT 1 FROM booking_line_items existing
+  WHERE existing.booking_id = b.booking_id AND existing.description = sample.description
+);
 
-INSERT IGNORE INTO passengers
-  (passenger_id, booking_id, full_name, passenger_type, birthdate, id_passport, dietary_req, emergency_contact)
-SELECT 1, booking_id, 'Demo Traveler', 'adult', '2000-01-01', 'DEMO1234', NULL, 'Demo Emergency Contact'
-FROM bookings WHERE invoice_ref = 'SNE-DEMO-0001';
+INSERT INTO payments (booking_id, method, amount, verified_by, status, paid_at)
+SELECT b.booking_id, sample.method, sample.amount,
+       CASE WHEN sample.status IN ('verified', 'refunded') THEN director.user_id ELSE NULL END,
+       sample.status, sample.paid_at
+FROM (
+  SELECT 'SNE-DEMO-0001' AS invoice_ref, 'online' AS method, 5000.00 AS amount, 'pending' AS status, NULL AS paid_at
+  UNION ALL SELECT 'SNE-DEMO-0002', 'online', 5000.00, 'verified', '2026-12-10 10:00:00'
+  UNION ALL SELECT 'SNE-DEMO-0003', 'bank_transfer', 5000.00, 'pending', NULL
+  UNION ALL SELECT 'SNE-DEMO-0004', 'card', 58500.00, 'verified', '2026-12-05 09:20:00'
+  UNION ALL SELECT 'SNE-DEMO-0005', 'cash', 12500.00, 'refunded', '2026-11-18 11:30:00'
+  UNION ALL SELECT 'SNE-DEMO-0006', 'online', 5000.00, 'verified', '2026-12-12 13:00:00'
+  UNION ALL SELECT 'SNE-DEMO-0007', 'online', 5000.00, 'pending', NULL
+) AS sample
+JOIN bookings b ON b.invoice_ref = sample.invoice_ref
+JOIN users director ON director.email = 'director@sevennations.test' AND director.role = 'director'
+WHERE NOT EXISTS (
+  SELECT 1 FROM payments existing
+  WHERE existing.booking_id = b.booking_id AND existing.method = sample.method
+    AND existing.amount = sample.amount AND existing.status = sample.status
+);
+
+INSERT INTO passengers
+  (booking_id, full_name, passenger_type, birthdate, id_passport, dietary_req,
+   emergency_contact, emergency_phone, verification_status, verification_note, reviewed_at, reviewed_by)
+SELECT b.booking_id, sample.full_name, sample.passenger_type, sample.birthdate, sample.id_passport,
+       sample.dietary_req, sample.emergency_contact, sample.emergency_phone,
+       sample.verification_status, sample.verification_note, sample.reviewed_at,
+       CASE WHEN sample.reviewed_at IS NULL THEN NULL ELSE director.user_id END
+FROM (
+  SELECT 'SNE-DEMO-0001' AS invoice_ref, 'Demo Traveler' AS full_name, 'adult' AS passenger_type, '1992-03-14' AS birthdate, 'DEMO-A0001' AS id_passport, NULL AS dietary_req, 'Alex Traveler' AS emergency_contact, '+639171000001' AS emergency_phone, 'pending' AS verification_status, NULL AS verification_note, NULL AS reviewed_at
+  UNION ALL SELECT 'SNE-DEMO-0002', 'Maria Santos', 'adult', '1987-06-23', 'DEMO-A0002', NULL, 'Elena Santos', '+639181000002', 'verified', NULL, '2026-12-10 10:00:00'
+  UNION ALL SELECT 'SNE-DEMO-0002', 'Luis Santos', 'adult', '1985-01-17', 'DEMO-A0003', NULL, 'Elena Santos', '+639181000002', 'needs_review', 'Confirm the passport number before departure.', '2026-12-10 10:05:00'
+  UNION ALL SELECT 'SNE-DEMO-0002', 'Sofia Santos', 'child', '2017-09-04', 'DEMO-C0001', NULL, 'Elena Santos', '+639181000002', 'pending', NULL, NULL
+  UNION ALL SELECT 'SNE-DEMO-0003', 'Juan Dela Cruz', 'adult', '1989-11-02', 'DEMO-A0004', NULL, 'Rosa Dela Cruz', '+639195000004', 'pending', NULL, NULL
+  UNION ALL SELECT 'SNE-DEMO-0003', 'Mateo Dela Cruz', 'child', '2015-05-19', 'DEMO-C0002', NULL, 'Rosa Dela Cruz', '+639195000004', 'pending', NULL, NULL
+  UNION ALL SELECT 'SNE-DEMO-0004', 'Aiko Tanaka', 'adult', '1990-02-12', 'DEMO-A0005', NULL, 'Ken Tanaka', '+639204000005', 'verified', NULL, '2026-12-14 09:00:00'
+  UNION ALL SELECT 'SNE-DEMO-0004', 'Kenji Tanaka', 'adult', '1988-08-29', 'DEMO-A0006', NULL, 'Aiko Tanaka', '+639204000006', 'verified', NULL, '2026-12-14 09:05:00'
+  UNION ALL SELECT 'SNE-DEMO-0005', 'Maria Santos', 'adult', '1987-06-23', 'DEMO-A0002', NULL, 'Elena Santos', '+639181000002', 'pending', NULL, NULL
+  UNION ALL SELECT 'SNE-DEMO-0006', 'Demo Traveler', 'adult', '1992-03-14', 'DEMO-A0001', NULL, 'Alex Traveler', '+639171000001', 'verified', NULL, '2026-12-12 13:00:00'
+  UNION ALL SELECT 'SNE-DEMO-0006', 'Eliza Reyes', 'adult', '1993-07-08', 'DEMO-A0007', 'Vegetarian meal', 'Alex Traveler', '+639171000001', 'needs_review', 'Confirm the dietary request with the traveler.', '2026-12-12 13:05:00'
+  UNION ALL SELECT 'SNE-DEMO-0006', 'Theo Reyes', 'child', '2018-04-21', 'DEMO-C0003', NULL, 'Alex Traveler', '+639171000001', 'pending', NULL, NULL
+  UNION ALL SELECT 'SNE-DEMO-0007', 'Juan Dela Cruz', 'adult', '1989-11-02', 'DEMO-A0004', NULL, 'Rosa Dela Cruz', '+639195000004', 'pending', NULL, NULL
+) AS sample
+JOIN bookings b ON b.invoice_ref = sample.invoice_ref
+JOIN users director ON director.email = 'director@sevennations.test' AND director.role = 'director'
+WHERE NOT EXISTS (
+  SELECT 1 FROM passengers existing
+  WHERE existing.booking_id = b.booking_id
+    AND existing.full_name = sample.full_name
+    AND existing.passenger_type = sample.passenger_type
+);
+
+UPDATE departure_schedules d
+JOIN bookings seeded ON seeded.schedule_id = d.schedule_id
+SET d.slots_remaining = GREATEST(0, d.total_slots - (
+  SELECT COALESCE(SUM(active.num_adults + active.num_children), 0)
+  FROM bookings active
+  WHERE active.schedule_id = d.schedule_id AND active.status <> 'cancelled'
+))
+WHERE seeded.invoice_ref LIKE 'SNE-DEMO-%';

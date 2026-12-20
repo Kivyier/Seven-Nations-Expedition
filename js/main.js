@@ -24,7 +24,7 @@
     apiBase: root.SNE_API_BASE || null,
     dbKey: 'sne_db_v1',
     sessionKey: 'sne_session_v1',
-    dbVersion: 1,
+    dbVersion: 2,
     childRate: 0.75,
     deposit: 5000,
     maxTravelers: 20,
@@ -49,29 +49,37 @@
      Seed data (mirrors the packages and departures on the public site)
      ------------------------------------------------------------------------ */
   const PACKAGES_SEED = [
-    { code: 'MOND-01', slug: 'mondstadt', nation: 'Mondstadt', name: 'The City of Freedom Expedition',               dur: '3D2N', base: 12500, peak: 15600, active: true },
-    { code: 'LIYU-02', slug: 'liyue',     nation: 'Liyue',     name: 'The Harbor of Stone and Commerce',             dur: '4D3N', base: 15000, peak: 18800, active: true },
+    { code: 'MOND-01', slug: 'mondstadt', nation: 'Mondstadt', name: 'The City of Freedom Expedition',               dur: '3D2N', base: 12500, peak: 15625, active: true },
+    { code: 'LIYU-02', slug: 'liyue',     nation: 'Liyue',     name: 'The Harbor of Stone and Commerce',             dur: '4D3N', base: 15000, peak: 18750, active: true },
     { code: 'INAZ-03', slug: 'inazuma',   nation: 'Inazuma',   name: 'The Realm of Eternal Thunder',                 dur: '4D3N', base: 18000, peak: 22500, active: true },
-    { code: 'SUME-04', slug: 'sumeru',    nation: 'Sumeru',    name: 'The City of Wisdom & Rainforest Retreat',      dur: '3D3N', base: 14000, peak: 17500, active: true },
+    { code: 'SUME-04', slug: 'sumeru',    nation: 'Sumeru',    name: 'The City of Wisdom & Rainforest Retreat',      dur: '3D2N', base: 14000, peak: 17500, active: true },
     { code: 'FONT-05', slug: 'fontaine',  nation: 'Fontaine',  name: 'The Capital of Justice, Steam, and Aquanics',  dur: '5D4N', base: 20000, peak: 25000, active: true },
-    { code: 'NATL-06', slug: 'natlan',    nation: 'Natlan',    name: 'The Land of Ash, Hot Springs, and Valor',      dur: '4D3N', base: 16500, peak: 20600, active: true },
+    { code: 'NATL-06', slug: 'natlan',    nation: 'Natlan',    name: 'The Land of Ash, Hot Springs, and Valor',      dur: '4D3N', base: 16500, peak: 20625, active: true },
     { code: 'SNEZ-07', slug: 'snezhnaya', nation: 'Snezhnaya', name: 'The Eternal White Tundra',                     dur: '5D4N', base: 22000, peak: 27500, active: true }
   ];
 
   const DEPARTURE_SEED = [
-    { date: '2026-11-07', season: 'Regular', capacity: 12 },
-    { date: '2026-11-21', season: 'Regular', capacity: 5 },
-    { date: '2026-12-19', season: 'Peak',    capacity: 2 },
-    { date: '2027-01-09', season: 'Regular', capacity: 12 },
-    { date: '2027-02-06', season: 'Regular', capacity: 8 },
-    { date: '2027-03-06', season: 'Regular', capacity: 5 }
+    { packageCode: 'MOND-01', date: '2027-01-09', season: 'Regular', capacity: 12 },
+    { packageCode: 'MOND-01', date: '2027-03-13', season: 'Regular', capacity: 12 },
+    { packageCode: 'LIYU-02', date: '2027-02-06', season: 'Regular', capacity: 8 },
+    { packageCode: 'LIYU-02', date: '2027-04-10', season: 'Regular', capacity: 12 },
+    { packageCode: 'INAZ-03', date: '2027-01-09', season: 'Peak', capacity: 12 },
+    { packageCode: 'INAZ-03', date: '2027-05-15', season: 'Peak', capacity: 10 },
+    { packageCode: 'SUME-04', date: '2027-03-06', season: 'Regular', capacity: 5 },
+    { packageCode: 'SUME-04', date: '2027-05-22', season: 'Peak', capacity: 10 },
+    { packageCode: 'FONT-05', date: '2027-02-20', season: 'Peak', capacity: 12 },
+    { packageCode: 'FONT-05', date: '2027-06-05', season: 'Regular', capacity: 12 },
+    { packageCode: 'NATL-06', date: '2027-03-20', season: 'Regular', capacity: 12 },
+    { packageCode: 'NATL-06', date: '2027-06-19', season: 'Peak', capacity: 12 },
+    { packageCode: 'SNEZ-07', date: '2027-04-10', season: 'Regular', capacity: 8 },
+    { packageCode: 'SNEZ-07', date: '2027-07-03', season: 'Regular', capacity: 10 }
   ];
 
   const USERS_SEED = [
     { id: 'u_demo',  name: 'Demo Traveler',  email: 'traveler@example.com',       password: 'Travel2026', phone: '+639171234567' },
-    { id: 'u_maria', name: 'Maria Santos',   email: 'maria.santos@example.com',   password: 'Santos2026', phone: '+639181112233' },
-    { id: 'u_juan',  name: 'Juan Dela Cruz', email: 'juan.delacruz@example.com',  password: 'Delacruz2026', phone: '+639195556677' },
-    { id: 'u_aiko',  name: 'Aiko Tanaka',    email: 'aiko.tanaka@example.com',    password: 'Tanaka2026', phone: '+639204448899' }
+    { id: 'u_maria', name: 'Maria Santos',   email: 'maria.santos@example.com',   password: 'Travel2026', phone: '+639181112233' },
+    { id: 'u_juan',  name: 'Juan Dela Cruz', email: 'juan.delacruz@example.com',  password: 'Travel2026', phone: '+639195556677' },
+    { id: 'u_aiko',  name: 'Aiko Tanaka',    email: 'aiko.tanaka@example.com',    password: 'Travel2026', phone: '+639204448899' }
   ];
 
   const DIRECTORS_SEED = [
@@ -79,12 +87,65 @@
   ];
 
   const BOOKINGS_SEED = [
-    { ref: 'BT-1987', userId: 'u_demo',  slotId: 'MOND-01_2027-01-09', adults: 2, children: 0, infants: 0, addons: [],                 status: 'confirmed', paymentStatus: 'deposit',  created: '2026-11-30T09:00:00+08:00' },
-    { ref: 'BT-1610', userId: 'u_demo',  slotId: 'LIYU-02_2027-02-06', adults: 1, children: 1, infants: 0, addons: ['airport'],        status: 'pending',   paymentStatus: 'unpaid',   created: '2026-12-02T14:20:00+08:00' },
-    { ref: 'BT-2044', userId: 'u_maria', slotId: 'INAZ-03_2027-01-09', adults: 2, children: 0, infants: 1, addons: ['extra-night'],    status: 'confirmed', paymentStatus: 'paid',     created: '2026-12-04T10:05:00+08:00' },
-    { ref: 'BT-2051', userId: 'u_juan',  slotId: 'SNEZ-07_2027-03-06', adults: 1, children: 0, infants: 0, addons: [],                 status: 'pending',   paymentStatus: 'deposit',  created: '2026-12-08T16:45:00+08:00' },
-    { ref: 'BT-2060', userId: 'u_aiko',  slotId: 'FONT-05_2026-12-19', adults: 2, children: 0, infants: 0, addons: ['single-occupancy'], status: 'cancelled', paymentStatus: 'refunded', created: '2026-11-15T11:30:00+08:00' },
-    { ref: 'BT-2071', userId: 'u_aiko',  slotId: 'NATL-06_2026-12-19', adults: 2, children: 0, infants: 0, addons: [],                 status: 'confirmed', paymentStatus: 'paid',     created: '2026-11-22T08:15:00+08:00' }
+    {
+      ref: 'SNE-DEMO-0001', invoice: 'SNE-DEMO-0001', userId: 'u_demo', slotId: 'NATL-06_2027-03-20',
+      adults: 1, children: 0, infants: 0, tier: 'standard', addons: [], status: 'pending', paymentStatus: 'unpaid',
+      paymentRequest: { method: 'gcash', methodName: 'GCash', plan: 'deposit', amount: 5000, status: 'pending' },
+      created: '2026-12-01T09:00:00+08:00',
+      passengers: [{ firstName: 'Demo', lastName: 'Traveler', dob: '1992-03-14', idNumber: 'DEMO-A0001', emergencyName: 'Alex Traveler', emergencyPhone: '+639171000001' }]
+    },
+    {
+      ref: 'SNE-DEMO-0002', invoice: 'SNE-DEMO-0002', userId: 'u_maria', slotId: 'LIYU-02_2027-02-06',
+      adults: 2, children: 1, infants: 0, tier: 'comfort', addons: ['airport'], status: 'confirmed', paymentStatus: 'deposit',
+      created: '2026-12-03T14:20:00+08:00',
+      passengers: [
+        { firstName: 'Maria', lastName: 'Santos', dob: '1987-06-23', idNumber: 'DEMO-A0002', emergencyName: 'Elena Santos', emergencyPhone: '+639181000002', verificationStatus: 'verified', reviewedAt: '2026-12-10T10:00:00+08:00', reviewedBy: 'Expedition Director' },
+        { firstName: 'Luis', lastName: 'Santos', dob: '1985-01-17', idNumber: 'DEMO-A0003', emergencyName: 'Elena Santos', emergencyPhone: '+639181000002', verificationStatus: 'needs_review', verificationNote: 'Confirm the passport number before departure.', reviewedAt: '2026-12-10T10:05:00+08:00', reviewedBy: 'Expedition Director' },
+        { firstName: 'Sofia', lastName: 'Santos', dob: '2017-09-04', idNumber: 'DEMO-C0001', emergencyName: 'Elena Santos', emergencyPhone: '+639181000002' }
+      ]
+    },
+    {
+      ref: 'SNE-DEMO-0003', invoice: 'SNE-DEMO-0003', userId: 'u_juan', slotId: 'SNEZ-07_2027-04-10',
+      adults: 1, children: 1, infants: 0, tier: 'standard', addons: ['airport'], status: 'pending', paymentStatus: 'unpaid',
+      paymentRequest: { method: 'bank_transfer', methodName: 'Bank transfer', plan: 'deposit', amount: 5000, status: 'pending' },
+      created: '2026-12-05T11:30:00+08:00',
+      passengers: [
+        { firstName: 'Juan', lastName: 'Dela Cruz', dob: '1989-11-02', idNumber: 'DEMO-A0004', emergencyName: 'Rosa Dela Cruz', emergencyPhone: '+639195000004' },
+        { firstName: 'Mateo', lastName: 'Dela Cruz', dob: '2015-05-19', idNumber: 'DEMO-C0002', emergencyName: 'Rosa Dela Cruz', emergencyPhone: '+639195000004' }
+      ]
+    },
+    {
+      ref: 'SNE-DEMO-0004', invoice: 'SNE-DEMO-0004', userId: 'u_aiko', slotId: 'FONT-05_2027-02-20',
+      adults: 2, children: 0, infants: 0, tier: 'premium', addons: ['single-occupancy'], status: 'confirmed', paymentStatus: 'paid',
+      created: '2026-11-28T08:15:00+08:00',
+      passengers: [
+        { firstName: 'Aiko', lastName: 'Tanaka', dob: '1990-02-12', idNumber: 'DEMO-A0005', emergencyName: 'Ken Tanaka', emergencyPhone: '+639204000005', verificationStatus: 'verified', reviewedAt: '2026-12-14T09:00:00+08:00', reviewedBy: 'Expedition Director' },
+        { firstName: 'Kenji', lastName: 'Tanaka', dob: '1988-08-29', idNumber: 'DEMO-A0006', emergencyName: 'Aiko Tanaka', emergencyPhone: '+639204000006', verificationStatus: 'verified', reviewedAt: '2026-12-14T09:05:00+08:00', reviewedBy: 'Expedition Director' }
+      ]
+    },
+    {
+      ref: 'SNE-DEMO-0005', invoice: 'SNE-DEMO-0005', userId: 'u_maria', slotId: 'MOND-01_2027-01-09',
+      adults: 1, children: 0, infants: 0, tier: 'standard', addons: [], status: 'cancelled', paymentStatus: 'refunded',
+      created: '2026-11-15T11:30:00+08:00',
+      passengers: [{ firstName: 'Maria', lastName: 'Santos', dob: '1987-06-23', idNumber: 'DEMO-A0002', emergencyName: 'Elena Santos', emergencyPhone: '+639181000002' }]
+    },
+    {
+      ref: 'SNE-DEMO-0006', invoice: 'SNE-DEMO-0006', userId: 'u_demo', slotId: 'SUME-04_2027-03-06',
+      adults: 2, children: 1, infants: 0, tier: 'standard', addons: ['extra-night'], status: 'confirmed', paymentStatus: 'deposit',
+      created: '2026-12-08T16:45:00+08:00',
+      passengers: [
+        { firstName: 'Demo', lastName: 'Traveler', dob: '1992-03-14', idNumber: 'DEMO-A0001', emergencyName: 'Alex Traveler', emergencyPhone: '+639171000001', verificationStatus: 'verified', reviewedAt: '2026-12-12T13:00:00+08:00', reviewedBy: 'Expedition Director' },
+        { firstName: 'Eliza', lastName: 'Reyes', dob: '1993-07-08', idNumber: 'DEMO-A0007', emergencyName: 'Alex Traveler', emergencyPhone: '+639171000001', verificationStatus: 'needs_review', verificationNote: 'Confirm the dietary request with the traveler.', reviewedAt: '2026-12-12T13:05:00+08:00', reviewedBy: 'Expedition Director' },
+        { firstName: 'Theo', lastName: 'Reyes', dob: '2018-04-21', idNumber: 'DEMO-C0003', emergencyName: 'Alex Traveler', emergencyPhone: '+639171000001' }
+      ]
+    },
+    {
+      ref: 'SNE-DEMO-0007', invoice: 'SNE-DEMO-0007', userId: 'u_juan', slotId: 'NATL-06_2027-06-19',
+      adults: 1, children: 0, infants: 0, tier: 'standard', addons: [], status: 'pending', paymentStatus: 'unpaid',
+      paymentRequest: { method: 'maya', methodName: 'Maya', plan: 'deposit', amount: 5000, status: 'pending' },
+      created: '2026-12-09T10:20:00+08:00',
+      passengers: [{ firstName: 'Juan', lastName: 'Dela Cruz', dob: '1989-11-02', idNumber: 'DEMO-A0004', emergencyName: 'Rosa Dela Cruz', emergencyPhone: '+639195000004' }]
+    }
   ];
 
   /* ------------------------------------------------------------------------
@@ -119,6 +180,11 @@
     return new Date(midnight - daysBefore * 864e5).toISOString();
   }
 
+  function bookingDeadlineFor(dateIso) {
+    const departureMidnight = Date.parse(dateIso + 'T00:00:00+08:00');
+    return new Date(departureMidnight - (CONFIG.balanceDeadlineDays - 1) * 864e5 - 1).toISOString();
+  }
+
   function compactDate(dateIso) {
     return dateIso.replace(/-/g, '');
   }
@@ -142,9 +208,14 @@
   function seedDb() {
     const packages = clone(PACKAGES_SEED);
     const slots = [];
-    packages.forEach((p) => {
-      DEPARTURE_SEED.forEach((d) => {
-        slots.push({ id: p.code + '_' + d.date, packageCode: p.code, date: d.date, season: d.season, capacity: d.capacity, active: true });
+    DEPARTURE_SEED.forEach((d) => {
+      slots.push({
+        id: d.packageCode + '_' + d.date,
+        packageCode: d.packageCode,
+        date: d.date,
+        season: d.season,
+        capacity: d.capacity,
+        active: true
       });
     });
 
@@ -162,24 +233,28 @@
       const slot = db.slots.find((s) => s.id === sb.slotId);
       const pkg = db.packages.find((p) => p.code === slot.packageCode);
       const user = db.users.find((u) => u.id === sb.userId);
-      const q = quote(pkg, slot.season, sb.adults, sb.children, sb.addons);
+      const tier = sb.tier || 'standard';
+      const tierPrices = { standard: 0, comfort: 1800, premium: 3500 };
+      const q = quote(pkg, slot.season, sb.adults, sb.children, sb.addons, tierPrices[tier]);
       const booking = {
         ref: sb.ref,
-        invoice: 'INV-' + compactDate(slot.date) + '-' + sb.ref.slice(3),
+        invoice: sb.invoice || 'INV-' + compactDate(slot.date) + '-' + sb.ref.slice(3),
         userId: sb.userId,
         packageCode: pkg.code,
         slotId: slot.id,
         adults: sb.adults,
         children: sb.children,
         infants: sb.infants,
+        tier,
         addons: q.addons,
         total: q.total,
         status: sb.status,
         paymentStatus: sb.paymentStatus,
+        paymentRequest: sb.paymentRequest ? clone(sb.paymentRequest) : null,
         createdAt: sb.created
       };
       db.bookings.push(booking);
-      makePassengers(db, booking, [splitName(user.name)]);
+      makePassengers(db, booking, sb.passengers || [splitName(user.name)]);
     });
 
     return db;
@@ -269,10 +344,10 @@
         emergencyName: person.emergencyName || '',
         emergencyPhone: person.emergencyPhone || '',
         diet: person.diet || '',
-        verificationStatus: 'pending',
-        verificationNote: '',
-        reviewedAt: null,
-        reviewedBy: null
+        verificationStatus: person.verificationStatus || 'pending',
+        verificationNote: person.verificationNote || '',
+        reviewedAt: person.reviewedAt || null,
+        reviewedBy: person.reviewedBy || null
       });
     });
   }
@@ -283,6 +358,8 @@
     const booked = live.reduce((n, b) => n + b.adults + b.children, 0);
     const remaining = Math.max(0, slot.capacity - booked);
     const isPast = slot.date < todayIso();
+    const bookable = Boolean(pkg.active && slot.active && !isPast && remaining > 0
+      && Date.now() <= Date.parse(slot.bookingDeadline || bookingDeadlineFor(slot.date)));
     return {
       ...slot,
       nation: pkg.nation,
@@ -293,7 +370,7 @@
       remaining,
       bookingsCount: db.bookings.filter((b) => b.slotId === slot.id).length,
       isPast,
-      bookable: Boolean(pkg.active && slot.active && !isPast && remaining > 0)
+      bookable
     };
   }
 
@@ -532,10 +609,16 @@
     return list.sort((a, b) => (a.packageCode + a.date).localeCompare(b.packageCode + b.date));
   };
 
-  handlers.packages = (ctx) => ctx.db.packages.map((p) => ({
-    ...p,
-    departures: ctx.db.slots.filter((s) => s.packageCode === p.code).map((s) => slotView(ctx.db, s))
-  }));
+  handlers.packages = (ctx) => {
+    const session = ctx.session;
+    const isDirector = session && ['director', 'admin'].includes(session.role);
+    return ctx.db.packages
+      .filter((p) => isDirector || p.active)
+      .map((p) => ({
+        ...p,
+        departures: ctx.db.slots.filter((s) => s.packageCode === p.code).map((s) => slotView(ctx.db, s))
+      }));
+  };
 
   handlers.createBooking = (ctx) => {
     const session = requireRole(ctx, 'customer');

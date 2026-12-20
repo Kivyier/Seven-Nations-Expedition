@@ -122,7 +122,7 @@ function booking_view(PDO $pdo, array $row, bool $withPassengers = false): array
         'duration' => $row['duration_days'] . 'D' . max(0, (int)$row['duration_days'] - 1) . 'N', 'slotId' => (string)$row['schedule_id'],
         'departureDate' => $row['departure_date'], 'season' => $row['is_peak_season'] ? 'Peak' : 'Regular',
         'adults' => (int)$row['num_adults'], 'children' => (int)$row['num_children'], 'infants' => (int)$row['num_infants'],
-        'tier' => $row['package_tier'],
+        'tier' => ['standard' => 'standard', 'premium' => 'comfort', 'luxury' => 'premium'][$row['package_tier']] ?? 'standard',
         'addons' => array_map(static fn($item) => [
             'label' => $item['description'],
             'price' => (float)$item['unit_price'],

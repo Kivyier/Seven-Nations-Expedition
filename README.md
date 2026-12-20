@@ -5,9 +5,9 @@
 This branch contains the PHP 8+ / MySQL backend for customer authentication, bookings, and saved travel inquiries, plus the director dashboard APIs for booking operations, package/departure inventory, passenger records, and KPI reporting. Database queries use PDO prepared statements.
 
 1. Place this repository in `C:\laragon\www\Seven-Nations-Expedition` and start Apache and MySQL from Laragon.
-2. Import `database/schema.sql` in HeidiSQL or run `mysql -u root < database/schema.sql` from a terminal. The script creates the `seven_nations_expedition` database, all seven nations and sample tour packages/departures, plus a demo booking and passenger record.
+2. Import `database/schema.sql` in HeidiSQL, or run `mysql -u root -p < database/schema.sql` in Command Prompt. In PowerShell, use `Get-Content .\database\schema.sql -Raw | mysql -u root -p`. The script creates the `seven_nations_expedition` database, all seven nations, 14 departures, four customer accounts, seven bookings, passenger records, and representative payment states.
 3. Copy `api/config.example.php` to `api/config.php` and set the MySQL host, database, username, and password for your Laragon installation. `api/config.php` is ignored by Git.
-4. Open `http://localhost/Seven-Nations-Expedition/html/index.html`. The pages use same-origin requests to `api/`; Apache `mod_rewrite` and `AllowOverride All` must be enabled for the API routes.
+4. Open `http://localhost/Seven-Nations-Expedition/html/index.html`. Over HTTP the pages use same-origin requests to `api/`; Apache `mod_rewrite` and `AllowOverride All` must be enabled for the API routes. Opening `html/index.html` directly with `file://` uses the browser-only demo store instead and does not connect to MySQL. This update refreshes that local demo store once; it does not change the MySQL database.
 
 If you are upgrading a database created before these API updates, add any missing columns before using the updated API. Run only the `ALTER TABLE` statements for columns that are not already present:
 
@@ -28,10 +28,25 @@ ALTER TABLE passengers
 
 For an existing database, run each statement only if that column or foreign key is not already present.
 
-Local sample accounts (seeded by the SQL import):
+Local sample accounts (seeded by the SQL import; all data is fictional):
 
-- Customer: `traveler@example.com` / `Travel2026`
+- Customers: `traveler@example.com`, `maria.santos@example.com`, `juan.delacruz@example.com`, or `aiko.tanaka@example.com` / `Travel2026`
 - Director: `director@sevennations.test` / `Director2026`
+
+The seed includes pending, confirmed, and cancelled bookings; unpaid, deposit, paid, and refunded payment states; and pending, verified, and needs-correction passenger records. It uses unique demo references such as `SNE-DEMO-0001` for the public booking lookup.
+
+Booking lookup examples:
+
+- Pending payment: `SNE-DEMO-0001` with `traveler@example.com`
+- Passenger correction needed: `SNE-DEMO-0002` with `maria.santos@example.com`
+- Paid booking with a final manifest: `SNE-DEMO-0004` with `aiko.tanaka@example.com`
+
+After starting Apache and MySQL and importing the schema, use these read-only smoke checks in a browser:
+
+- `http://localhost/Seven-Nations-Expedition/api/session` should return `null` before sign-in.
+- `http://localhost/Seven-Nations-Expedition/api/packages` should return the seven active packages with departure data.
+- `http://localhost/Seven-Nations-Expedition/api/slots?upcoming=1` should return upcoming departure availability.
+- Sign in with a sample customer and check that My Bookings shows only that account's reservations; sign in as the Director to check queue, KPIs, passengers, and inventory.
 
 ### API routes
 
@@ -71,7 +86,7 @@ Passenger reads and updates include separate emergency-contact name and phone fi
 
 Customers can view and download their own passenger manifest from My Bookings. Directors can view/export a manifest from the booking queue. Exports include verification state and are marked `FINAL` only when every passenger is verified; otherwise the export is explicitly marked as a draft. Updating passenger details resets verification to pending so changed records are reviewed again.
 
-Package create/update bodies use `code` (create only), `nation`, `name`, `dur` (for example `4D3N`), whole-number `base` and `peak` prices, and boolean `active`. The package stores the peak-price surcharge as a template for new peak departures; each departure stores its own surcharge snapshot. Inventory bodies use `packageCode`, `date` (`YYYY-MM-DD`), `season` (`Regular` or `Peak`), `capacity` (1–200), and boolean `active`. Departures with non-cancelled bookings cannot be deleted, and capacity cannot be reduced below seats already reserved.
+Package create/update bodies use `code` (create only), `nation`, `name`, `dur` (for example `4D3N`), whole-number `base` and `peak` prices, and boolean `active`. The package stores the peak-price surcharge as a template for new peak departures; each departure stores its own surcharge snapshot. Inventory bodies use `packageCode`, `date` (`YYYY-MM-DD`), `season` (`Regular` or `Peak`), `capacity` (1–200), and boolean `active`. New departures close for booking 30 days before departure, matching the payment-balance deadline. Departures with non-cancelled bookings cannot be deleted, and capacity cannot be reduced below seats already reserved.
 
 Booking updates accept `status` (`pending`, `confirmed`, or `cancelled`) and/or `paymentStatus` (`unpaid`, `deposit`, `paid`, or `refunded`). The payment-status control records a director's manual local demo verification in `payments`; it is not a payment processor. Dashboard revenue sums verified payments.
 

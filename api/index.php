@@ -715,7 +715,7 @@ function create_departure(PDO $pdo, array $body): array
 
     $date = new DateTimeImmutable($departureDate, new DateTimeZone('Asia/Manila'));
     $returnDate = $date->modify('+' . max(0, (int)$package['duration_days'] - 1) . ' days')->format('Y-m-d');
-    $deadline = $date->modify('-1 day')->format('Y-m-d') . ' 23:59:59';
+    $deadline = $date->modify('-30 days')->format('Y-m-d') . ' 23:59:59';
     $surcharge = $season === 'Peak' ? (float)$package['peak_surcharge_pct'] : 0;
     $stmt = $pdo->prepare('INSERT INTO departure_schedules
         (package_id, departure_date, return_date, total_slots, slots_remaining, booking_deadline,
