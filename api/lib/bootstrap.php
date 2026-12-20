@@ -109,6 +109,11 @@ function booking_view(PDO $pdo, array $row, bool $withPassengers = false): array
     $addonsStmt = $pdo->prepare("SELECT description, quantity, unit_price FROM booking_line_items
         WHERE booking_id = ? AND item_type = 'addon' ORDER BY line_item_id");
     $addonsStmt->execute([$row['booking_id']]);
+    $requestStmt = $pdo->prepare("SELECT method, amount FROM payments
+        WHERE booking_id = ? AND status = 'pending' ORDER BY payment_id DESC LIMIT 1");
+    $requestStmt->execute([$row['booking_id']]);
+    $paymentRequest = $requestStmt->fetch();
+    $methodNames = ['online' => 'Online payment', 'card' => 'Card', 'bank_transfer' => 'Bank transfer', 'cash' => 'Cash'];
     $departure = new DateTimeImmutable($row['departure_date'] . ' 00:00:00', new DateTimeZone('Asia/Manila'));
     $view = [
         'ref' => $row['invoice_ref'], 'invoice' => $row['invoice_ref'], 'userId' => (int)$row['user_id'],
@@ -117,6 +122,7 @@ function booking_view(PDO $pdo, array $row, bool $withPassengers = false): array
         'duration' => $row['duration_days'] . 'D' . max(0, (int)$row['duration_days'] - 1) . 'N', 'slotId' => (string)$row['schedule_id'],
         'departureDate' => $row['departure_date'], 'season' => $row['is_peak_season'] ? 'Peak' : 'Regular',
         'adults' => (int)$row['num_adults'], 'children' => (int)$row['num_children'], 'infants' => (int)$row['num_infants'],
+        'tier' => $row['package_tier'],
         'addons' => array_map(static fn($item) => [
             'label' => $item['description'],
             'price' => (float)$item['unit_price'],
@@ -125,6 +131,12 @@ function booking_view(PDO $pdo, array $row, bool $withPassengers = false): array
         'balance' => max(0, (float)$row['total_price'] - ($refunded ? 0 : $paid)), 'status' => $row['status'],
         'paymentStatus' => $refunded ? 'refunded' : ($paid >= (float)$row['total_price'] ? 'paid' : ($paid > 0 ? 'deposit' : 'unpaid')),
         'createdAt' => $row['created_at'],
+        'paymentRequest' => $paymentRequest ? [
+            'method' => $paymentRequest['method'],
+            'methodName' => $methodNames[$paymentRequest['method']] ?? $paymentRequest['method'],
+            'amount' => (float)$paymentRequest['amount'],
+            'status' => 'pending',
+        ] : null,
         'deadlines' => ['balanceDue' => $departure->modify('-30 days')->format(DateTimeInterface::ATOM), 'passengerLockAt' => $departure->modify('-7 days')->format(DateTimeInterface::ATOM)],
     ];
     if ($withPassengers) {

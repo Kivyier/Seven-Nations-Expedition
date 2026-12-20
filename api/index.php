@@ -280,6 +280,33 @@ try {
         $pdo->commit();
         json_response(['deleted' => $code]);
     }
+    if ($method === 'POST' && $path === '/inquiries') {
+        $first = clean_string($body['firstName'] ?? '', 'firstName', 2, 40);
+        $last = clean_string($body['lastName'] ?? '', 'lastName', 2, 40);
+        $email = strtolower(trim((string)($body['email'] ?? '')));
+        $nation = trim((string)($body['nation'] ?? ''));
+        $message = clean_string($body['message'] ?? '', 'message', 10, 1000);
+        if (!preg_match("/^[\\p{L}][\\p{L} .'-]*$/u", $first) || !preg_match("/^[\\p{L}][\\p{L} .'-]*$/u", $last)) {
+            json_response(['message' => 'Enter a valid name.', 'field' => 'firstName'], 422);
+        }
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 100) {
+            json_response(['message' => 'Enter a valid email address.', 'field' => 'email'], 422);
+        }
+        $regionStmt = $pdo->prepare('SELECT region_id FROM regions WHERE name = ?');
+        $regionStmt->execute([$nation]);
+        $regionId = $regionStmt->fetchColumn();
+        if (!$regionId) json_response(['message' => 'Choose a destination.', 'field' => 'nation'], 422);
+        $clientId = null;
+        if (isset($_SESSION['user']) && $_SESSION['user']['role'] === 'customer') {
+            $clientStmt = $pdo->prepare('SELECT client_id FROM clients WHERE user_id = ?');
+            $clientStmt->execute([$_SESSION['user']['user_id']]);
+            $clientId = $clientStmt->fetchColumn() ?: null;
+        }
+        $contact = "Name: {$first} {$last}\nEmail: {$email}\n\nMessage:\n{$message}";
+        $stmt = $pdo->prepare('INSERT INTO inquiries (client_id, region_id, message) VALUES (?, ?, ?)');
+        $stmt->execute([$clientId, $regionId, $contact]);
+        json_response(['id' => (int)$pdo->lastInsertId(), 'status' => 'new'], 201);
+    }
     if ($method === 'GET' && ($path === '/bookings' || preg_match('#^/bookings/([^/]+)$#', $path, $match))) {
         $session = require_role();
         if ($session['role'] !== 'customer') $session = require_director();
@@ -338,6 +365,15 @@ try {
         $session = require_role('customer'); $adults = body_int($body, 'adults', 1, 20);
         $children = body_int($body, 'children', 0, 20); $infants = body_int($body, 'infants', 0, 20);
         if ($adults + $children + $infants > 20) json_response(['message' => 'A booking can have up to 20 travelers.', 'field' => 'adults'], 422);
+        $tierPrices = ['standard' => 0.0, 'comfort' => 1800.0, 'premium' => 3500.0];
+        $tier = (string)($body['tier'] ?? 'standard');
+        if (!array_key_exists($tier, $tierPrices)) json_response(['message' => 'Choose an available package tier.', 'field' => 'tier'], 422);
+        $databaseTier = ['standard' => 'standard', 'comfort' => 'premium', 'premium' => 'luxury'][$tier];
+        $plan = (string)($body['paymentPlan'] ?? 'full');
+        if (!in_array($plan, ['full', 'deposit', 'split'], true)) json_response(['message' => 'Choose a payment plan.', 'field' => 'paymentPlan'], 422);
+        $method = (string)($body['paymentMethod'] ?? 'gcash');
+        $paymentMethods = ['gcash' => 'online', 'maya' => 'online', 'card' => 'card', 'bank_transfer' => 'bank_transfer'];
+        if (!isset($paymentMethods[$method])) json_response(['message' => 'Choose an available payment method.', 'field' => 'paymentMethod'], 422);
         $pdo->beginTransaction();
         $stmt = $pdo->prepare("SELECT d.*, p.package_code, p.base_price, p.package_id FROM departure_schedules d JOIN tour_packages p ON p.package_id = d.package_id WHERE p.package_code = ? AND d.schedule_id = ? AND p.is_active = 1 FOR UPDATE");
         $stmt->execute([(string)($body['packageCode'] ?? ''), (int)($body['slotId'] ?? 0)]);
@@ -345,29 +381,54 @@ try {
         if (!$slot || $slot['status'] !== 'open' || $slot['departure_date'] < today_manila() || !deadline_is_open($slot['booking_deadline'])) { $pdo->rollBack(); json_response(['message' => 'This departure is closed for booking.', 'field' => 'slotId'], 422); }
         $seats = $adults + $children;
         if ($seats > (int)$slot['slots_remaining']) { $pdo->rollBack(); json_response(['message' => 'There are not enough seats left on this departure.', 'field' => 'adults'], 409); }
-        $fare = (float)$slot['base_price'] * (1 + (float)$slot['surcharge_pct'] / 100);
+        $fare = (float)$slot['base_price'] * (1 + (float)$slot['surcharge_pct'] / 100) + $tierPrices[$tier];
         $addons = ['airport' => ['Airport transfers', 600], 'extra-night' => ['Extra night stay', 1900], 'single-occupancy' => ['Single-occupancy supplement', 1500]];
         $requested = is_array($body['addons'] ?? null) ? array_values(array_unique($body['addons'])) : [];
         foreach ($requested as $code) if (!isset($addons[$code])) { $pdo->rollBack(); json_response(['message' => 'An add-on is not available.', 'field' => 'addons'], 422); }
         $addonTotal = array_sum(array_map(static fn($code) => $addons[$code][1], $requested));
-        $total = $fare * $adults + round($fare * .75) * $children + $addonTotal;
+        $childFare = round($fare * .75, 2);
+        $total = $fare * $adults + $childFare * $children + $addonTotal;
         $clientStmt = $pdo->prepare('SELECT client_id FROM clients WHERE user_id = ?'); $clientStmt->execute([$session['user_id']]); $clientId = (int)$clientStmt->fetchColumn();
         $reference = 'SNE-' . date('ymd') . '-' . strtoupper(bin2hex(random_bytes(4)));
         $deadline = (new DateTimeImmutable($slot['departure_date'], new DateTimeZone('Asia/Manila')))->modify('-30 days')->format('Y-m-d H:i:s');
-        $stmt = $pdo->prepare("INSERT INTO bookings (client_id, schedule_id, invoice_ref, num_adults, num_children, num_infants, total_price, status, payment_deadline, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, NOW())");
-        $stmt->execute([$clientId, $slot['schedule_id'], $reference, $adults, $children, $infants, $total, $deadline]);
+        $stmt = $pdo->prepare("INSERT INTO bookings (client_id, schedule_id, invoice_ref, package_tier, num_adults, num_children, num_infants, total_price, status, payment_deadline, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, NOW())");
+        $stmt->execute([$clientId, $slot['schedule_id'], $reference, $databaseTier, $adults, $children, $infants, $total, $deadline]);
         $bookingId = (int)$pdo->lastInsertId();
         $line = $pdo->prepare('INSERT INTO booking_line_items (booking_id, item_type, description, quantity, unit_price, subtotal) VALUES (?, ?, ?, ?, ?, ?)');
-        $line->execute([$bookingId, 'package', $slot['package_code'] . ' departure ' . $slot['departure_date'], $adults, $fare, $adults * $fare]);
-        if ($children > 0) $line->execute([$bookingId, 'package', $slot['package_code'] . ' child fare', $children, round($fare * .75, 2), $children * round($fare * .75, 2)]);
+        $line->execute([$bookingId, 'package', $slot['package_code'] . ' ' . ucfirst($tier) . ' departure ' . $slot['departure_date'], $adults, $fare, $adults * $fare]);
+        if ($children > 0) $line->execute([$bookingId, 'package', $slot['package_code'] . ' child fare', $children, $childFare, $children * $childFare]);
         foreach ($requested as $code) $line->execute([$bookingId, 'addon', $addons[$code][0], 1, $addons[$code][1], $addons[$code][1]]);
+        $dueNow = $plan === 'deposit' ? min(5000, $total) : ($plan === 'split' ? ceil($total / 3) : $total);
+        $payment = $pdo->prepare("INSERT INTO payments (booking_id, method, amount, status) VALUES (?, ?, ?, 'pending')");
+        $payment->execute([$bookingId, $paymentMethods[$method], $dueNow]);
         $passengers = is_array($body['passengers'] ?? null) ? $body['passengers'] : [];
         $types = array_merge(array_fill(0, $adults, 'adult'), array_fill(0, $children, 'child'), array_fill(0, $infants, 'infant'));
-        $passengerInsert = $pdo->prepare('INSERT INTO passengers (booking_id, full_name, passenger_type) VALUES (?, ?, ?)');
+        $passengerInsert = $pdo->prepare('INSERT INTO passengers (booking_id, full_name, passenger_type, birthdate, id_passport, dietary_req, emergency_contact, emergency_phone) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
         foreach ($types as $i => $type) {
-            $person = $passengers[$i] ?? []; $fullName = trim((string)($person['name'] ?? trim(($person['firstName'] ?? '') . ' ' . ($person['lastName'] ?? ''))));
+            $person = is_array($passengers[$i] ?? null) ? $passengers[$i] : [];
+            $fullName = trim((string)($person['name'] ?? trim(($person['firstName'] ?? '') . ' ' . ($person['lastName'] ?? ''))));
             if ($fullName !== '' && mb_strlen($fullName) > 100) { $pdo->rollBack(); json_response(['message' => 'Passenger name is too long.', 'field' => 'passengers'], 422); }
-            $passengerInsert->execute([$bookingId, $fullName, $type]);
+            $dob = trim((string)($person['dob'] ?? ''));
+            if ($dob !== '' && (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $dob) || !checkdate((int)substr($dob, 5, 2), (int)substr($dob, 8, 2), (int)substr($dob, 0, 4)))) {
+                $pdo->rollBack(); json_response(['message' => 'Enter a valid passenger birth date.', 'field' => 'passengers'], 422);
+            }
+            $idNumber = trim((string)($person['idNumber'] ?? ''));
+            $diet = trim((string)($person['diet'] ?? ''));
+            $emergencyName = trim((string)($person['emergencyName'] ?? ''));
+            $emergencyPhone = trim((string)($person['emergencyPhone'] ?? ''));
+            if (mb_strlen($idNumber) > 50 || mb_strlen($diet) > 255 || mb_strlen($emergencyName) > 255 || mb_strlen($emergencyPhone) > 30) {
+                $pdo->rollBack(); json_response(['message' => 'Passenger details are too long.', 'field' => 'passengers'], 422);
+            }
+            if ($i === 0 && (
+                $fullName === '' ||
+                !preg_match('/^[A-Za-z0-9 -]{4,30}$/', $idNumber) ||
+                !preg_match("/^[\\p{L}][\\p{L} .'-]*$/u", $emergencyName) ||
+                !preg_match('/^\\+?[0-9 ()-]{7,20}$/', $emergencyPhone) ||
+                mb_strlen($diet) > 200
+            )) {
+                $pdo->rollBack(); json_response(['message' => 'Provide valid lead-passenger and emergency-contact details.', 'field' => 'passengers'], 422);
+            }
+            $passengerInsert->execute([$bookingId, $fullName, $type, $dob ?: null, $idNumber ?: null, $diet ?: null, $emergencyName ?: null, $emergencyPhone ?: null]);
         }
         $update = $pdo->prepare('UPDATE departure_schedules SET slots_remaining = slots_remaining - ? WHERE schedule_id = ? AND slots_remaining >= ?');
         $update->execute([$seats, $slot['schedule_id'], $seats]);
@@ -635,6 +696,9 @@ function delete_departure(PDO $pdo, int $scheduleId): void
 
 function set_booking_payment_status(PDO $pdo, array $booking, string $status, int $directorId): void
 {
+    $pending = $pdo->prepare("UPDATE payments SET status = 'rejected', verified_by = ?, paid_at = NULL
+        WHERE booking_id = ? AND status = 'pending'");
+    $pending->execute([$directorId, $booking['booking_id']]);
     if ($status === 'refunded') {
         $stmt = $pdo->prepare("UPDATE payments SET status = 'refunded', verified_by = ?, paid_at = NOW()
             WHERE booking_id = ? AND status = 'verified'");

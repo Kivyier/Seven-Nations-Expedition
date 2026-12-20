@@ -2,7 +2,7 @@
 
 ## Laragon setup (PHP API branch)
 
-This branch contains the PHP 8+ / MySQL backend for customer authentication and bookings, plus the director dashboard APIs for booking operations, package/departure inventory, passenger records, and KPI reporting. Database queries use PDO prepared statements.
+This branch contains the PHP 8+ / MySQL backend for customer authentication, bookings, and saved travel inquiries, plus the director dashboard APIs for booking operations, package/departure inventory, passenger records, and KPI reporting. Database queries use PDO prepared statements.
 
 1. Place this repository in `C:\laragon\www\Seven-Nations-Expedition` and start Apache and MySQL from Laragon.
 2. Import `database/schema.sql` in HeidiSQL or run `mysql -u root < database/schema.sql` from a terminal. The script creates the `seven_nations_expedition` database, all seven nations and sample tour packages/departures, plus a demo booking and passenger record.
@@ -36,6 +36,7 @@ All requests and responses use JSON and PHP session cookies (`HttpOnly`, `SameSi
 | `GET` | `/api/session` | Public | Read the current session |
 | `GET` | `/api/packages` | Public / Director | Read packages; directors also see inactive packages |
 | `GET` | `/api/slots` | Public | Read departure availability |
+| `POST` | `/api/inquiries` | Public | Save a destination inquiry for agency follow-up |
 | `GET` | `/api/bookings` | Logged in | Customer-owned bookings or director booking queue; supports `q`, `status`, and `nation` filters for directors |
 | `GET` | `/api/bookings/{invoiceRef}` | Logged in | Read a booking and its passenger records |
 | `POST` | `/api/bookings` | Customer | Create booking, line items, passengers, and invoice in one transaction |
@@ -49,7 +50,9 @@ All requests and responses use JSON and PHP session cookies (`HttpOnly`, `SameSi
 | `POST` | `/api/packages` | Director | Create a tour package |
 | `PATCH`, `DELETE` | `/api/packages/{packageCode}` | Director | Update or remove a package |
 
-`POST /api/bookings` expects `packageCode`, numeric `slotId`, traveler counts (`adults`, `children`, `infants`), optional add-on codes, and an optional `passengers` array. Prices are calculated from the database; the request never controls the invoice total. Booking, line-item, passenger, and remaining-slot writes run in one transaction.
+`POST /api/bookings` expects `packageCode`, numeric `slotId`, a tier (`standard`, `comfort`, or `premium`), traveler counts (`adults`, `children`, `infants`), optional add-on codes, a payment plan/method, and lead-passenger details. Prices are calculated from the database; the request never controls the invoice total. Booking, line-item, pending payment request, passenger, and remaining-slot writes run in one transaction. The site does not process payments online; directors verify payments separately.
+
+The package catalog's Book buttons open the shared booking modal without leaving the page. Inquiry submissions are saved in `inquiries`; automatic email delivery is not configured.
 
 Passenger reads and updates include separate emergency-contact name and phone fields; booking add-ons are read back from the saved booking line items.
 

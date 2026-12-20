@@ -1013,12 +1013,14 @@ ul.no   { list-style: "✕  "; }
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: .8rem;
   margin-top: auto;
   padding-top: .5rem;
   border-top: 1px solid var(--line);
 }
 .buy .btn {
+  flex: 1 1 100px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1785,7 +1787,7 @@ body.modal-open { overflow: hidden; }
 .modal-list { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1rem; margin: 1rem 0 0; font-size: .92rem; }
 .modal-list dt { color: var(--mute); font-weight: 600; }
 .modal-list dd { margin: 0; overflow-wrap: anywhere; }
-.modal-actions { display: flex; justify-content: flex-end; margin-top: 1.25rem; }
+.modal-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: .75rem; margin-top: 1.25rem; }
 .modal .notice.sm { color: var(--bad); }
 
 

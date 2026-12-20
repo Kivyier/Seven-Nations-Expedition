@@ -28,12 +28,18 @@
         <span class="sr-only">Toggle menu</span>
       </label>
       <nav id="nav" aria-label="Main">
-        <a href="#about">About</a>
-        <a href="#director">Director</a>
-        <a href="#packages">Packages &amp; Bookings</a>
-        <a href="#faq">FAQ and inquiry</a>
+        <a href="#about" data-public-nav>About</a>
+        <a href="#director" data-public-nav>Director</a>
+        <a href="#packages" data-public-nav>Packages &amp; Bookings</a>
+        <a href="#faq" data-public-nav>FAQ and inquiry</a>
         <a href="#account" id="accountNav">Log in</a>
-        <a href="#director-login">Staff</a>
+        <a href="#director-login" data-public-nav>Staff</a>
+        <a href="#dashboard" data-director-nav hidden>Dashboard overview</a>
+        <a href="#dashboard" data-dashboard-target="dash-bookings" data-director-nav hidden>Bookings</a>
+        <a href="#dashboard" data-dashboard-target="dash-packages" data-director-nav hidden>Packages</a>
+        <a href="#dashboard" data-dashboard-target="dash-inventory" data-director-nav hidden>Inventory</a>
+        <a href="#dashboard" data-dashboard-target="dash-passengers" data-director-nav hidden>Passengers</a>
+        <a href="#logout" id="headerLogout" hidden>Log out</a>
       </nav>
     </div>
   </header>
@@ -283,6 +289,7 @@
                 <div class="buy">
                   <div class="price">₱12,500 <small>per person</small></div>
                   <a class="btn sm" href="mondstadt.html">View details</a>
+                  <button type="button" class="btn sm alt book-now" data-book-package="mond">Book</button>
                 </div>
               </div>
             </article>
@@ -305,6 +312,7 @@
                 <div class="buy">
                   <div class="price">₱15,000 <small>per person</small></div>
                   <a class="btn sm" href="liyue.html">View details</a>
+                  <button type="button" class="btn sm alt book-now" data-book-package="liyue">Book</button>
                 </div>
               </div>
             </article>
@@ -327,6 +335,7 @@
                 <div class="buy">
                   <div class="price">₱18,000 <small>per person</small></div>
                   <a class="btn sm" href="inazuma.html">View details</a>
+                  <button type="button" class="btn sm alt book-now" data-book-package="inazuma">Book</button>
                 </div>
               </div>
             </article>
@@ -349,6 +358,7 @@
                 <div class="buy">
                   <div class="price">₱14,000 <small>per person</small></div>
                   <a class="btn sm" href="sumeru.html">View details</a>
+                  <button type="button" class="btn sm alt book-now" data-book-package="sumeru">Book</button>
                 </div>
               </div>
             </article>
@@ -371,6 +381,7 @@
                 <div class="buy">
                   <div class="price">₱20,000 <small>per person</small></div>
                   <a class="btn sm" href="fontaine.html">View details</a>
+                  <button type="button" class="btn sm alt book-now" data-book-package="fontaine">Book</button>
                 </div>
               </div>
             </article>
@@ -393,6 +404,7 @@
                 <div class="buy">
                   <div class="price">₱16,500 <small>per person</small></div>
                   <a class="btn sm" href="natlan.html">View details</a>
+                  <button type="button" class="btn sm alt book-now" data-book-package="natlan">Book</button>
                 </div>
               </div>
             </article>
@@ -415,6 +427,7 @@
                 <div class="buy">
                   <div class="price">₱22,000 <small>per person</small></div>
                   <a class="btn sm" href="snezhnaya.html">View details</a>
+                  <button type="button" class="btn sm alt book-now" data-book-package="snezhnaya">Book</button>
                 </div>
               </div>
             </article>
@@ -521,7 +534,7 @@
             </details>
             <details>
               <summary>How do I book a package?<span class="faqicon"></span></summary>
-              <p>Use the booking form on the package's details page, or send a travel inquiry and the agency will follow up.</p>
+              <p>Choose Book on a package card to reserve from a modal, or open View details for the full itinerary and book there. Sign in with a traveler account to submit the reservation.</p>
             </details>
             <details>
               <summary>Can I change the featured stops or the schedule?<span class="faqicon"></span></summary>
@@ -537,7 +550,7 @@
         <form class="card inquiry" id="inquiry" action="#inquiry" aria-labelledby="inqh">
           <h2 id="inqh">Send a travel inquiry</h2>
           <p>Tell us where you would like to go and what you want to know. The agency will follow up with the details for your chosen package.</p>
-          <p class="notice"><b>Prototype notice:</b> this form is a design mockup. It does not send or save anything yet.</p>
+          <p class="notice">Send your question to the expedition office. Your inquiry will be saved for staff follow-up.</p>
 
           <div class="sne-two-col"><div><label for="inFirst">First name</label><input id="inFirst" autocomplete="given-name" placeholder="Your first name" required></div><div><label for="inLast">Last name</label><input id="inLast" autocomplete="family-name" placeholder="Your last name" required></div></div>
 
@@ -560,7 +573,7 @@
           <textarea id="imsg" rows="4" placeholder="Number of travelers, preferred dates, or any questions" required></textarea>
 
           <button class="btn block" type="submit">Send inquiry</button>
-          <p class="notice sm" id="inqMsg" role="status" aria-live="polite">Not implemented yet. This form does not send inquiries in the prototype.</p>
+          <p class="notice sm" id="inqMsg" role="status" aria-live="polite"></p>
         </form>
 
       </div>
@@ -653,7 +666,6 @@
       </div>
       <div class="sne-page-actions">
         <a class="btn alt" href="#packages">Book another trip</a>
-        <button type="button" class="linkbtn" id="bookingsLogout">Log out</button>
       </div>
     </div>
 
@@ -766,13 +778,6 @@
 
     <!-- ===== Portal view: dashboard ===== -->
     <section class="portal-view wrap sne-main sne-dash" id="view-dashboard" data-route="dashboard" hidden>
-      <nav class="sne-subnav" aria-label="Dashboard sections">
-      <button type="button" class="sne-subnav-link" data-scroll="dash-bookings">Bookings</button>
-      <button type="button" class="sne-subnav-link" data-scroll="dash-packages">Packages</button>
-      <button type="button" class="sne-subnav-link" data-scroll="dash-inventory">Inventory</button>
-      <button type="button" class="sne-subnav-link" data-scroll="dash-passengers">Passengers</button>
-      <button type="button" class="linkbtn" id="dashLogout">Log out</button>
-    </nav>
     <div class="sne-page-head" id="dash-overview">
       <div>
         <p class="eyebrow">Operations</p>
@@ -977,11 +982,71 @@
   <!-- ======================================================= 8. MOBILE HELPERS -->
   <nav class="dock" aria-label="Quick actions">
     <a href="#packages">Packages</a>
-    <a href="#bookings">Bookings</a>
+    <a href="#my-bookings">Bookings</a>
     <a href="#faq">FAQ</a>
     <a href="#inquiry">Inquire</a>
   </nav>
   <a class="totop" href="#" aria-label="Back to top">↑</a>
+
+  <template id="bookingFormTemplate">
+    <form id="bookForm" action="#booking">
+      <label for="pk">Package</label>
+      <select id="pk">
+        <option value="mond">Mondstadt – The City of Freedom Expedition</option>
+        <option value="liyue">Liyue – The Harbor of Stone and Commerce</option>
+        <option value="inazuma">Inazuma – The Realm of Eternal Thunder</option>
+        <option value="sumeru">Sumeru – The City of Wisdom &amp; Rainforest Retreat</option>
+        <option value="fontaine">Fontaine – The Capital of Justice, Steam, and Aquanics</option>
+        <option value="natlan">Natlan – The Land of Ash, Hot Springs, and Valor</option>
+        <option value="snezhnaya">Snezhnaya – The Eternal White Tundra</option>
+      </select>
+
+      <div class="f2 mt">
+        <div><label for="dep">Departure date</label><select id="dep"><option value="" selected disabled>Loading live departures…</option></select></div>
+        <div><label for="tier">Package tier</label><select id="tier"><option value="0">Standard</option><option value="1800">Comfort (+₱1,800)</option><option value="3500">Premium (+₱3,500)</option></select></div>
+      </div>
+      <div class="f3">
+        <div><label for="ad">Adults</label><input id="ad" type="number" inputmode="numeric" min="1" value="2"></div>
+        <div><label for="ch">Children</label><input id="ch" type="number" inputmode="numeric" min="0" value="1"></div>
+        <div><label for="in">Infants</label><input id="in" type="number" inputmode="numeric" min="0" value="0"></div>
+      </div>
+
+      <label>Add-ons</label>
+      <div class="check"><input type="checkbox" id="a1" data-price="600"><label for="a1">Airport transfers (₱600)</label></div>
+      <div class="check"><input type="checkbox" id="a2" data-price="1900"><label for="a2">Extra night stay (₱1,900)</label></div>
+      <div class="check"><input type="checkbox" id="a3" data-price="1500"><label for="a3">Single-occupancy supplement (₱1,500)</label></div>
+
+      <div class="sum">
+        <h3>Price summary</h3>
+      </div>
+      <h3 class="mt">Lead passenger</h3>
+      <div class="f2">
+        <div class="sne-two-col"><div><label for="gnFirst">First name (as on ID)</label><input id="gnFirst" autocomplete="given-name"></div><div><label for="gnLast">Last name</label><input id="gnLast" autocomplete="family-name"></div></div>
+        <div><label for="pp">ID or passport number</label><input id="pp"></div>
+      </div>
+      <div class="f2">
+        <div><label for="ec">Emergency contact name</label><input id="ec"></div>
+        <div><label for="ep">Emergency contact number</label><input id="ep" type="tel" inputmode="tel"></div>
+      </div>
+      <label for="diet">Dietary restrictions</label>
+      <textarea id="diet" rows="2"></textarea>
+
+      <h3 class="mt">Payment request</h3>
+      <div class="pay">
+        <label><input type="radio" name="plan" value="full" checked> Pay in full</label>
+        <label><input type="radio" name="plan" value="deposit"> ₱5,000 deposit</label>
+        <label><input type="radio" name="plan" value="split"> Split in 3</label>
+      </div>
+      <div class="pay">
+        <label><input type="radio" name="m" value="gcash" checked> GCash</label>
+        <label><input type="radio" name="m" value="maya"> Maya</label>
+        <label><input type="radio" name="m" value="card"> Card</label>
+        <label><input type="radio" name="m" value="bank_transfer"> Bank transfer</label>
+      </div>
+      <p class="notice sm">Creating a booking reserves seats and creates an invoice. Payment is not processed online; the agency verifies payment after follow-up.</p>
+      <button class="btn block mt" type="submit">Create booking</button>
+    </form>
+  </template>
 
 </body>
 </html>

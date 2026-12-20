@@ -165,13 +165,10 @@
         <label><input type="radio" name="m" value="gcash" checked> GCash</label>
         <label><input type="radio" name="m" value="maya"> Maya</label>
         <label><input type="radio" name="m" value="card"> Card</label>
-        <label><input type="radio" name="m" value="proof"> Upload proof</label>
+        <label><input type="radio" name="m" value="bank_transfer"> Bank transfer</label>
       </div>
-      <label for="proof">Proof of payment (if paying manually)</label>
-      <input id="proof" type="file" accept="image/*,.pdf">
-
-      <button class="btn block mt" type="submit">Reserve and pay</button>
-      <p class="notice sm">Prototype: this form does not save reservations.</p>
+      <p class="notice sm">Creating a booking reserves seats and creates an invoice. Payment is not processed online; the agency verifies payment after follow-up.</p>
+      <button class="btn block mt" type="submit">Create booking</button>
     </form>
   </aside>
 </div></section>
