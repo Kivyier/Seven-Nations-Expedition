@@ -32,7 +32,7 @@
         <a href="#director">Director</a>
         <a href="#packages">Packages &amp; Bookings</a>
         <a href="#faq">FAQ and inquiry</a>
-              <a href="#account">Log in</a>
+        <a href="#account" id="accountNav">Log in</a>
         <a href="#director-login">Staff</a>
       </nav>
     </div>
@@ -448,42 +448,38 @@
         <!-- RIGHT: My Bookings -->
         <aside id="bookings" class="workspace-side" aria-label="My bookings">
           <h2>My bookings</h2>
-          <p class="lead">Your active reservations, balances, and travel documents.</p>
-          <div class="scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Ref / Trip</th>
-                  <th>Date</th>
-                  <th>Balance</th>
-                  <th>Status</th>
-                  <th>Documents</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td><b>BT-2041</b><br><small>Mondstadt (MOND-01)</small></td>
-                  <td>Nov 7, 2026</td>
-                  <td>₱29,375</td>
-                  <td><span class="st wait">Pending payment</span></td>
-                  <td>Voucher available after payment</td>
-                </tr>
-                <tr>
-                  <td><b>BT-1987</b><br><small>Liyue (LIYU-02)</small></td>
-                  <td>Oct 3, 2026</td>
-                  <td>₱0</td>
-                  <td><span class="st ok">Confirmed</span></td>
-                  <td><button type="button" class="btn sm" data-doc="voucher" data-ref="BT-1987">Download voucher (PDF)</button></td>
-                </tr>
-                <tr>
-                  <td><b>BT-1610</b><br><small>Sumeru (SUME-04)</small></td>
-                  <td>Mar 12, 2026</td>
-                  <td>₱0</td>
-                  <td><span class="st done">Completed</span></td>
-                  <td><button type="button" class="btn sm alt" data-doc="itinerary" data-ref="BT-1610">Itinerary (PDF)</button></td>
-                </tr>
-              </tbody>
-            </table>
+          <p class="lead" id="homeBookingsIntro">Your reservations, invoice references, and balances in one place.</p>
+          <div id="homeBookingsGuest">
+            <p id="homeBookingsGuestMessage">Log in to see bookings linked to your traveler account.</p>
+            <a class="btn sm" href="#account">Log in or create an account</a>
+          </div>
+          <p class="notice sm" id="homeBookingsError" role="status" hidden></p>
+          <div id="homeBookingsData" hidden>
+            <p class="sne-hint" id="homeBookingCount"></p>
+            <div class="home-booking-empty" id="homeBookingEmpty" hidden>
+              <p>You do not have any bookings yet.</p>
+              <a class="btn sm" href="#packages">Browse packages</a>
+            </div>
+            <article class="home-booking-card" id="homeBookingCard" hidden>
+              <div class="home-booking-head">
+                <div>
+                  <h3 id="homeBookingPackage"></h3>
+                  <p class="sne-muted sm" id="homeBookingMeta"></p>
+                </div>
+                <div class="sne-badges" id="homeBookingBadges"></div>
+              </div>
+              <p class="home-booking-invoice">
+                <span class="sne-label">Invoice reference</span>
+                <strong id="homeBookingInvoice"></strong>
+              </p>
+              <dl class="home-booking-facts">
+                <div><dt>Departure</dt><dd id="homeBookingDeparture"></dd></div>
+                <div><dt>Total</dt><dd id="homeBookingTotal"></dd></div>
+                <div><dt>Paid</dt><dd id="homeBookingPaid"></dd></div>
+                <div><dt>Balance</dt><dd id="homeBookingBalance"></dd></div>
+              </dl>
+              <a class="btn sm alt" href="#my-bookings">View booking details</a>
+            </article>
           </div>
         </aside>
 
@@ -640,6 +636,9 @@
             <button type="submit" class="btn block" id="registerSubmit">Create account</button>
           </form>
         </div>
+        <p class="sne-form-foot sne-auth-browse">
+          Want to explore first? <a href="#packages">Browse packages as a guest</a>
+        </p>
       </div>
     </section>
     </section>

@@ -1150,6 +1150,7 @@
   };
   const baseTitle = document.title;
   const routeHandlers = {};
+  let hasShownRoute = false;
 
   function routeFromHash() {
     return window.location.hash.replace(/^#/, '');
@@ -1165,6 +1166,7 @@
   }
 
   function showRoute(hash) {
+    const wasPortal = document.body.classList.contains('is-portal');
     const isPortal = PORTAL_ROUTES.includes(hash);
     document.body.classList.toggle('is-portal', isPortal);
     $$('.portal-view').forEach((view) => {
@@ -1174,19 +1176,23 @@
     if (isPortal) {
       document.title = PORTAL_TITLES[hash] + ' · Seven Nations Expedition';
       window.scrollTo(0, 0);
-      const handler = routeHandlers[hash];
-      if (handler) {
-        Promise.resolve().then(handler).catch((err) => toast(errorMessage(err), 'bad'));
-      }
     } else {
       document.title = baseTitle;
       const target = hash ? document.getElementById(hash) : null;
       if (target) target.scrollIntoView();
     }
+
+    const shouldLoadHome = !isPortal && (hash === '' || wasPortal || !hasShownRoute);
+    hasShownRoute = true;
+    const handler = isPortal ? routeHandlers[hash] : (shouldLoadHome ? routeHandlers.home : null);
+    if (handler) {
+      Promise.resolve().then(handler).catch((err) => toast(errorMessage(err), 'bad'));
+    }
   }
 
   function startRouter() {
     window.addEventListener('hashchange', () => showRoute(routeFromHash()));
+    if (!routeFromHash()) window.history.replaceState(null, '', '#account');
     showRoute(routeFromHash());
   }
 
@@ -2875,6 +2881,83 @@
   const { $, setFieldError, clearFieldErrors, showFormAlert, setBusy, toast, errorMessage, rules } = UI;
   const R = rules;
 
+  function syncAccountNav(session) {
+    const link = $('#accountNav');
+    if (!link) return;
+    if (session && session.role === 'customer') {
+      link.href = '#my-bookings';
+      link.textContent = 'My bookings';
+    } else if (session && session.role === 'director') {
+      link.href = '#dashboard';
+      link.textContent = 'Dashboard';
+    } else {
+      link.href = '#account';
+      link.textContent = 'Log in';
+    }
+  }
+
+  function renderHomeGuest(message) {
+    syncAccountNav(null);
+    $('#homeBookingsGuestMessage').textContent = message || 'Log in to see bookings linked to your traveler account.';
+    $('#homeBookingsGuest').hidden = false;
+    $('#homeBookingsData').hidden = true;
+    $('#homeBookingsError').hidden = true;
+  }
+
+  function renderHomeBookings(session, bookings) {
+    syncAccountNav(session);
+    $('#homeBookingsGuest').hidden = true;
+    $('#homeBookingsError').hidden = true;
+    $('#homeBookingsData').hidden = false;
+    $('#homeBookingCount').textContent = bookings.length + (bookings.length === 1 ? ' reservation on your account.' : ' reservations on your account.');
+
+    const booking = bookings[0];
+    $('#homeBookingEmpty').hidden = Boolean(booking);
+    $('#homeBookingCard').hidden = !booking;
+    if (!booking) return;
+
+    $('#homeBookingPackage').textContent = booking.packageName;
+    $('#homeBookingMeta').textContent = booking.nation + ' · Booking ' + booking.ref;
+    $('#homeBookingInvoice').textContent = booking.invoice;
+    $('#homeBookingDeparture').textContent = UI.fmtDate(booking.departureDate) + (booking.season ? ' · ' + booking.season : '');
+    $('#homeBookingTotal').textContent = UI.fmtPeso(booking.total);
+    $('#homeBookingPaid').textContent = UI.fmtPeso(booking.amountPaid);
+    $('#homeBookingBalance').textContent = UI.fmtPeso(booking.balance);
+    $('#homeBookingBadges').replaceChildren(
+      UI.statusBadge(booking.status),
+      UI.statusBadge(booking.paymentStatus)
+    );
+  }
+
+  async function refreshHomeBookings() {
+    try {
+      const session = await SNE.api.session();
+      if (!session || session.role !== 'customer') {
+        renderHomeGuest(session && session.role === 'director'
+          ? 'Sign in with a traveler account to view customer bookings.'
+          : null);
+        return;
+      }
+
+      syncAccountNav(session);
+      const bookings = await SNE.api.bookings();
+      renderHomeBookings(session, bookings);
+    } catch (err) {
+      $('#homeBookingsGuest').hidden = true;
+      $('#homeBookingsData').hidden = true;
+      $('#homeBookingsError').textContent = 'Bookings could not be loaded: ' + errorMessage(err);
+      $('#homeBookingsError').hidden = false;
+    }
+  }
+
+  SNE.syncAccountNav = syncAccountNav;
+  SNE.homeBookings = {
+    refresh: refreshHomeBookings,
+    render: renderHomeBookings,
+    showGuest: renderHomeGuest
+  };
+  SNE.onRoute('home', refreshHomeBookings);
+
   /* Letters, spaces, apostrophes, hyphens and periods only */
   function nameChars(label) {
     const pattern = /^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ.'\- ]*$/;
@@ -2979,12 +3062,13 @@
 
     setBusy(loginSubmit, true, 'Logging in…');
     try {
-      await SNE.api.login({
+      const session = await SNE.api.login({
         email: $('#loginEmail').value.trim(),
         password: $('#loginPassword').value,
         role: 'customer'
       });
-      SNE.go('my-bookings');
+      syncAccountNav(session);
+      SNE.go('');
     } catch (err) {
       showFormAlert(loginAlert, [errorMessage(err)]);
       setBusy(loginSubmit, false);
@@ -3007,15 +3091,16 @@
 
     setBusy(registerSubmit, true, 'Creating account…');
     try {
-      await SNE.api.register({
+      const session = await SNE.api.register({
         firstName: $('#regFirst').value.trim(),
         lastName: $('#regLast').value.trim(),
         email: $('#regEmail').value.trim(),
         phone: $('#regPhone').value.trim(),
         password: $('#regPassword').value
       });
+      syncAccountNav(session);
       toast('Account created. Welcome to Seven Nations!', 'ok');
-      SNE.go('my-bookings');
+      SNE.go('');
     } catch (err) {
       const mapped = err && err.field && SERVER_FIELD_MAP[err.field];
       if (mapped) setFieldError(document.getElementById(mapped), err.message);
@@ -3031,13 +3116,23 @@
   });
 
   /* ---------- Init ---------- */
-  function init() {
+  async function init() {
     if (!SNE.config.usingRemote) $('#custDemoHint').hidden = false;
 
-
-    SNE.api.session().then((session) => {
-      if (session && session.role === 'customer') SNE.go('my-bookings');
-    }).catch(() => {});
+    try {
+      const session = await SNE.api.session();
+      syncAccountNav(session);
+      if (session && session.role === 'customer') {
+        SNE.go('');
+      } else if (session && session.role === 'director') {
+        SNE.go('dashboard');
+      } else {
+        renderHomeGuest();
+      }
+    } catch (err) {
+      renderHomeGuest();
+      showFormAlert(loginAlert, [errorMessage(err)]);
+    }
   }
 
   SNE.onRoute('account', init);
@@ -3366,11 +3461,13 @@
   async function init() {
     const session = await SNE.api.session().catch(() => null);
     if (!session || session.role !== 'customer') return goToLogin();
+    SNE.syncAccountNav(session);
 
     $('#welcome').textContent = 'Welcome back, ' + session.name.split(/\s+/)[0] + '. Track your reservations and passenger details here.';
 
     try {
       state.bookings = await SNE.api.bookings();
+      SNE.homeBookings.render(session, state.bookings);
     } catch (err) {
       toast(errorMessage(err), 'bad');
       state.bookings = [];
@@ -3383,6 +3480,7 @@
 
   $('#bookingsLogout').addEventListener('click', async () => {
     try { await SNE.api.logout(); } catch (_) { /* session cleared locally regardless */ }
+    SNE.syncAccountNav(null);
     SNE.go('account');
   });
 
@@ -3452,11 +3550,12 @@
 
     setBusy(submit, true, 'Signing in…');
     try {
-      await SNE.api.login({
+      const session = await SNE.api.login({
         email: $('#dirEmail').value.trim(),
         password: $('#dirPassword').value,
         role: 'director'
       });
+      SNE.syncAccountNav(session);
       SNE.go('dashboard');
     } catch (err) {
       showFormAlert(alertBox, [errorMessage(err)]);
@@ -3654,7 +3753,9 @@
         el('td', { text: fmtPeso(p.peak) }),
         el('td', { text: String(open) }),
         el('td', {}, [el('span', { class: 'sne-badge is-' + (p.active ? 'ok' : 'muted'), text: p.active ? 'Open for booking' : 'Closed' })]),
-        el('td', { class: 'sne-actions' }, [editBtn, delBtn])
+        el('td', { class: 'sne-actions' }, [
+          el('div', { class: 'sne-action-group' }, [editBtn, delBtn])
+        ])
       ]));
     });
   }
@@ -3703,7 +3804,9 @@
         el('td', { text: String(s.booked) }),
         el('td', { text: String(s.remaining) }),
         el('td', {}, [badge]),
-        el('td', { class: 'sne-actions' }, [editBtn, delBtn])
+        el('td', { class: 'sne-actions' }, [
+          el('div', { class: 'sne-action-group' }, [editBtn, delBtn])
+        ])
       ]));
     });
   }
@@ -3742,7 +3845,9 @@
         el('td', { text: p.dob ? fmtDate(p.dob) : '—' }),
         el('td', { text: p.idNumber || '—' }),
         el('td', { text: p.emergencyName ? p.emergencyName + (p.emergencyPhone ? ' · ' + p.emergencyPhone : '') : '—' }),
-        el('td', { class: 'sne-actions' }, [editBtn, delBtn])
+        el('td', { class: 'sne-actions' }, [
+          el('div', { class: 'sne-action-group' }, [editBtn, delBtn])
+        ])
       ]));
     });
   }
@@ -4068,6 +4173,7 @@
 
     $('#dashLogout').addEventListener('click', async () => {
       try { await SNE.api.logout(); } catch (_) { /* local session cleared regardless */ }
+      SNE.syncAccountNav(null);
       SNE.go('director-login');
     });
   }
@@ -4080,6 +4186,7 @@
       SNE.go('director-login');
       return;
     }
+    SNE.syncAccountNav(session);
     $('#dashWelcome').textContent = 'Signed in as ' + session.name + '. Live figures for bookings, packages, departures, and travelers.';
     if (!eventsBound) {
       bindEvents();
