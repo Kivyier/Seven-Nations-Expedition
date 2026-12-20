@@ -141,14 +141,16 @@ function booking_view(PDO $pdo, array $row, bool $withPassengers = false): array
     ];
     if ($withPassengers) {
         $stmt = $pdo->prepare('SELECT passenger_id, full_name, passenger_type, birthdate, id_passport,
-            dietary_req, emergency_contact, emergency_phone FROM passengers WHERE booking_id = ? ORDER BY passenger_id');
+            dietary_req, emergency_contact, emergency_phone, verification_status, verification_note
+            FROM passengers WHERE booking_id = ? ORDER BY passenger_id');
         $stmt->execute([$row['booking_id']]);
         $view['passengers'] = array_map(static fn($p) => [
             'id' => (string)$p['passenger_id'], 'name' => $p['full_name'], 'firstName' => strtok($p['full_name'], ' ') ?: '',
             'lastName' => trim(substr($p['full_name'], strlen(strtok($p['full_name'], ' ') ?: ''))),
             'type' => $p['passenger_type'], 'dob' => $p['birthdate'], 'idNumber' => $p['id_passport'],
             'diet' => $p['dietary_req'], 'emergencyName' => $p['emergency_contact'],
-            'emergencyPhone' => $p['emergency_phone'] ?? '',
+            'emergencyPhone' => $p['emergency_phone'] ?? '', 'verificationStatus' => $p['verification_status'],
+            'verificationNote' => $p['verification_note'] ?? '',
         ], $stmt->fetchAll());
     }
     return $view;

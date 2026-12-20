@@ -376,6 +376,8 @@ ul.no   { list-style: "✕  "; }
 }
 .top nav a:hover { color: var(--sun); }
 .top nav a:hover::after { width: 100%; }
+.top nav a[hidden] { display: none !important; }
+.top nav #accountNav { margin-left: auto; font-weight: 700; }
 
 .brand {
   display: inline-flex;
@@ -1859,6 +1861,7 @@ body.modal-open { overflow: hidden; }
   .top nav { display: none; width: 100%; flex-direction: column; gap: 0; }
   #menu:checked ~ nav { display: flex; }
   .top nav a { padding: .8rem 0; border-top: 1px solid #1c5563; }
+  .top nav #accountNav { margin-left: 0; }
 
   .hero { padding: 2rem 0 1.5rem; }
   .region-hero {
@@ -2125,6 +2128,14 @@ body.modal-open { overflow: hidden; }
 }
 .notice.sne-demo-hint strong { color: var(--deep); }
 .sne-auth-staff .sne-auth-card { border-top: 4px solid var(--deep); }
+.sne-profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 1.25rem; align-items: start; }
+.sne-profile-card { padding: 1.25rem; }
+.sne-profile-card h2 { margin-bottom: 1rem; }
+.sne-profile-card .sne-form .btn { justify-self: start; }
+.sne-lookup-card { max-width: 720px; padding: 1.4rem; margin: 0 auto; }
+.sne-lookup-result { margin-top: 1.5rem; border-top: 1px solid var(--line); padding-top: 1.25rem; }
+.sne-subhead-row { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; margin-top: 1.25rem; }
+.sne-subhead-row .sne-subhead { margin: 0; }
 
 /* ----- Customer: My Bookings ----- */
 .sne-workspace {

@@ -117,7 +117,12 @@ CREATE TABLE IF NOT EXISTS passengers (
   dietary_req VARCHAR(255) NULL,
   emergency_contact VARCHAR(255) NULL,
   emergency_phone VARCHAR(30) NULL,
-  CONSTRAINT fk_passenger_booking FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE CASCADE
+  verification_status ENUM('pending','verified','needs_review') NOT NULL DEFAULT 'pending',
+  verification_note VARCHAR(500) NULL,
+  reviewed_at DATETIME NULL,
+  reviewed_by INT UNSIGNED NULL,
+  CONSTRAINT fk_passenger_booking FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE CASCADE,
+  CONSTRAINT fk_passenger_reviewer FOREIGN KEY (reviewed_by) REFERENCES users(user_id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS payments (

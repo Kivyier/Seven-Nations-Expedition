@@ -268,7 +268,11 @@
         idNumber: person.idNumber || '',
         emergencyName: person.emergencyName || '',
         emergencyPhone: person.emergencyPhone || '',
-        diet: person.diet || ''
+        diet: person.diet || '',
+        verificationStatus: 'pending',
+        verificationNote: '',
+        reviewedAt: null,
+        reviewedBy: null
       });
     });
   }
@@ -423,6 +427,79 @@
   };
 
   handlers.session = (ctx) => (ctx.session ? publicSession(ctx.session) : null);
+
+  handlers.profile = (ctx) => {
+    const session = requireRole(ctx, 'customer');
+    const user = ctx.db.users.find((item) => item.id === session.userId);
+    if (!user) fail(404, 'Customer profile not found.');
+    return { name: user.name, email: user.email, phone: user.phone || '' };
+  };
+
+  handlers.updateProfile = (ctx) => {
+    const session = requireRole(ctx, 'customer');
+    const user = ctx.db.users.find((item) => item.id === session.userId);
+    if (!user) fail(404, 'Customer profile not found.');
+
+    const name = cleanText(ctx.body.name, 2, 100, 'Full name', 'name');
+    if (!/^[\p{L}][\p{L} .'-]*$/u.test(name)) fail(422, 'Enter a valid full name.', 'name');
+    const email = String(ctx.body.email || '').trim().toLowerCase();
+    const phone = String(ctx.body.phone || '').replace(/[\s-]/g, '');
+    const currentPassword = String(ctx.body.currentPassword || '');
+    if (!EMAIL_RE.test(email) || email.length > 100) fail(422, 'Enter a valid email address.', 'email');
+    if (phone && !PH_MOBILE_RE.test(phone)) fail(422, 'Enter a valid Philippine mobile number.', 'phone');
+    if (currentPassword !== user.password) fail(401, 'Your current password is incorrect.', 'currentPassword');
+    if (ctx.db.users.some((item) => item.id !== user.id && item.email === email)
+      || ctx.db.directors.some((item) => item.email === email)) {
+      fail(409, 'An account with this email already exists.', 'email');
+    }
+
+    const parts = splitName(name);
+    Object.assign(user, { ...parts, name, email, phone });
+    ctx.setSession = { ...session, name, email };
+    ctx.dirty = true;
+    return { name, email, phone };
+  };
+
+  handlers.changePassword = (ctx) => {
+    const session = requireRole(ctx, 'customer');
+    const user = ctx.db.users.find((item) => item.id === session.userId);
+    if (!user) fail(404, 'Customer profile not found.');
+    const currentPassword = String(ctx.body.currentPassword || '');
+    const newPassword = String(ctx.body.newPassword || '');
+    if (currentPassword !== user.password) fail(401, 'Your current password is incorrect.', 'currentPassword');
+    if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      fail(422, 'Password needs at least 8 characters, including a letter and a number.', 'newPassword');
+    }
+    if (newPassword === currentPassword) fail(422, 'Choose a password different from your current one.', 'newPassword');
+    user.password = newPassword;
+    ctx.dirty = true;
+    return { ok: true };
+  };
+
+  handlers.lookupBooking = (ctx) => {
+    const reference = String(ctx.body.reference || '').trim().toUpperCase();
+    const email = String(ctx.body.email || '').trim().toLowerCase();
+    if (!reference || !EMAIL_RE.test(email)) fail(422, 'Enter a booking reference and valid booking email.');
+    const booking = ctx.db.bookings.find((item) => item.ref.toUpperCase() === reference || item.invoice.toUpperCase() === reference);
+    const customer = booking && ctx.db.users.find((item) => item.id === booking.userId);
+    if (!booking || !customer || customer.email.toLowerCase() !== email) {
+      fail(404, 'No booking matched those details. Check the reference and booking email.');
+    }
+    const view = bookingView(ctx.db, booking, false);
+    return {
+      ref: view.ref,
+      invoice: view.invoice,
+      packageName: view.packageName,
+      nation: view.nation,
+      departureDate: view.departureDate,
+      status: view.status,
+      paymentStatus: view.paymentStatus,
+      total: view.total,
+      amountPaid: view.amountPaid,
+      balance: view.balance,
+      deadlines: { balanceDue: view.deadlines.balanceDue }
+    };
+  };
 
   handlers.createInquiry = (ctx) => {
     const firstName = cleanText(ctx.body.firstName, 2, 40, 'First name', 'firstName');
@@ -596,9 +673,39 @@
         const slot = ctx.db.slots.find((s) => s.id === booking.slotId) || {};
         const pkg = ctx.db.packages.find((x) => x.code === booking.packageCode) || {};
         const user = ctx.db.users.find((u) => u.id === booking.userId) || {};
-        return { ...p, customerName: user.name || '', packageName: pkg.name || '', departureDate: slot.date || '', bookingStatus: booking.status || '' };
+        return {
+          ...p,
+          verificationStatus: p.verificationStatus || 'pending',
+          verificationNote: p.verificationNote || '',
+          reviewedAt: p.reviewedAt || null,
+          reviewedBy: p.reviewedBy || null,
+          customerName: user.name || '',
+          packageName: pkg.name || '',
+          departureDate: slot.date || '',
+          bookingStatus: booking.status || ''
+        };
       })
       .filter((p) => !q || [p.name, p.bookingRef, p.customerName].some((s) => String(s || '').toLowerCase().includes(q)));
+  };
+
+  handlers.verifyPassenger = (ctx) => {
+    const session = requireRole(ctx);
+    if (!['director', 'admin'].includes(session.role)) fail(403, 'You do not have access to this page.');
+    const passenger = ctx.db.passengers.find((item) => item.id === ctx.params[0]);
+    if (!passenger) fail(404, 'Passenger record not found.');
+    const status = String(ctx.body.status || '');
+    const note = String(ctx.body.note || '').trim();
+    if (!['pending', 'verified', 'needs_review'].includes(status)) fail(422, 'Choose a valid verification status.', 'status');
+    if (note.length > 500) fail(422, 'Keep the review note under 500 characters.', 'note');
+    if (status === 'needs_review' && !note) fail(422, 'Add a note explaining what needs correction.', 'note');
+    Object.assign(passenger, {
+      verificationStatus: status,
+      verificationNote: note,
+      reviewedAt: status === 'pending' ? null : new Date().toISOString(),
+      reviewedBy: status === 'pending' ? null : session.name
+    });
+    ctx.dirty = true;
+    return { ...passenger };
   };
 
   handlers.updatePassenger = (ctx) => {
@@ -632,6 +739,10 @@
 
     Object.assign(passenger, next);
     passenger.name = joinName(passenger.firstName, passenger.lastName);
+    passenger.verificationStatus = 'pending';
+    passenger.verificationNote = '';
+    passenger.reviewedAt = null;
+    passenger.reviewedBy = null;
     ctx.dirty = true;
     return { ...passenger };
   };
@@ -782,7 +893,11 @@
     ['POST',   /^\/auth\/login$/,           handlers.login],
     ['POST',   /^\/auth\/logout$/,          handlers.logout],
     ['GET',    /^\/session$/,               handlers.session],
+    ['GET',    /^\/account\/profile$/,      handlers.profile],
+    ['PATCH',  /^\/account\/profile$/,     handlers.updateProfile],
+    ['PATCH',  /^\/account\/password$/,    handlers.changePassword],
     ['POST',   /^\/inquiries$/,             handlers.createInquiry],
+    ['POST',   /^\/bookings\/lookup$/,      handlers.lookupBooking],
     ['GET',    /^\/packages$/,              handlers.packages],
     ['GET',    /^\/slots$/,                 handlers.slots],
     ['GET',    /^\/bookings$/,              handlers.bookings],
@@ -790,6 +905,7 @@
     ['GET',    /^\/bookings\/([^/]+)$/,     handlers.booking],
     ['PATCH',  /^\/bookings\/([^/]+)$/,     handlers.updateBooking],
     ['GET',    /^\/passengers$/,            handlers.passengers],
+    ['PATCH',  /^\/passengers\/([^/]+)\/verification$/, handlers.verifyPassenger],
     ['PATCH',  /^\/passengers\/([^/]+)$/,   handlers.updatePassenger],
     ['DELETE', /^\/passengers\/([^/]+)$/,   handlers.deletePassenger],
     ['POST',   /^\/packages$/,              handlers.createPackage],
@@ -862,6 +978,9 @@
     register: (data) => call('POST', '/auth/register', data),
     login: (data) => call('POST', '/auth/login', data),
     logout: () => call('POST', '/auth/logout'),
+    profile: () => call('GET', '/account/profile'),
+    updateProfile: (data) => call('PATCH', '/account/profile', data),
+    changePassword: (data) => call('PATCH', '/account/password', data),
     createInquiry: (data) => call('POST', '/inquiries', data),
 
     packages: () => call('GET', '/packages'),
@@ -869,11 +988,13 @@
 
     bookings: (query) => call('GET', withQuery('/bookings', query)),
     booking: (ref) => call('GET', '/bookings/' + enc(ref)),
+    lookupBooking: (data) => call('POST', '/bookings/lookup', data),
     createBooking: (data) => call('POST', '/bookings', data),
     updateBooking: (ref, data) => call('PATCH', '/bookings/' + enc(ref), data),
 
     passengers: (query) => call('GET', withQuery('/passengers', query)),
     updatePassenger: (id, data) => call('PATCH', '/passengers/' + enc(id), data),
+    verifyPassenger: (id, data) => call('PATCH', '/passengers/' + enc(id) + '/verification', data),
     deletePassenger: (id) => call('DELETE', '/passengers/' + enc(id)),
 
     createPackage: (data) => call('POST', '/packages', data),
@@ -950,12 +1071,55 @@
 
   const STATUS_LABELS = {
     pending: 'Pending', confirmed: 'Confirmed', cancelled: 'Cancelled',
-    unpaid: 'Unpaid', deposit: 'Deposit paid', paid: 'Paid in full', refunded: 'Refunded'
+    unpaid: 'Unpaid', deposit: 'Deposit paid', paid: 'Paid in full', refunded: 'Refunded',
+    verified: 'Verified', needs_review: 'Needs correction'
   };
 
   function statusBadge(value) {
-    const tone = { confirmed: 'ok', paid: 'ok', pending: 'warn', deposit: 'warn', unpaid: 'warn', cancelled: 'bad', refunded: 'muted' }[value] || 'muted';
+    const tone = {
+      confirmed: 'ok', paid: 'ok', verified: 'ok',
+      pending: 'warn', deposit: 'warn', unpaid: 'warn',
+      cancelled: 'bad', needs_review: 'bad', refunded: 'muted'
+    }[value] || 'muted';
     return el('span', { class: 'sne-badge is-' + tone, text: STATUS_LABELS[value] || value });
+  }
+
+  function csvField(value) {
+    let text = String(value == null ? '' : value);
+    if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+    return '"' + text.replace(/"/g, '""') + '"';
+  }
+
+  function downloadManifest(booking) {
+    const passengers = Array.isArray(booking.passengers) ? booking.passengers : [];
+    if (!passengers.length) {
+      toast('This booking has no passenger records to export.', 'bad');
+      return;
+    }
+    const allVerified = passengers.every((passenger) => passenger.verificationStatus === 'verified');
+    const columns = [
+      'Booking reference', 'Invoice reference', 'Package', 'Nation', 'Departure',
+      'Traveler', 'Guest type', 'Date of birth', 'ID/passport', 'Dietary requirements',
+      'Emergency contact', 'Emergency phone', 'Verification status', 'Manifest state'
+    ];
+    const rows = passengers.map((passenger) => [
+      booking.ref, booking.invoice, booking.packageName, booking.nation, booking.departureDate,
+      passenger.name || [passenger.firstName, passenger.lastName].filter(Boolean).join(' '),
+      passenger.type, passenger.dob, passenger.idNumber, passenger.diet,
+      passenger.emergencyName, passenger.emergencyPhone, passenger.verificationStatus || 'pending',
+      allVerified ? 'FINAL' : 'DRAFT - review pending'
+    ]);
+    const csv = [columns, ...rows].map((row) => row.map(csvField).join(',')).join('\r\n');
+    const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = el('a', {
+      href: url,
+      download: 'manifest-' + String(booking.invoice || booking.ref).replace(/[^A-Za-z0-9_-]/g, '-') + '.csv'
+    });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
   /* ---------- Toasts ---------- */
@@ -1196,9 +1360,11 @@
 
 
   /* ---------- Portal router: one page, hash routes ---------- */
-  const PORTAL_ROUTES = ['account', 'my-bookings', 'director-login', 'dashboard'];
+  const PORTAL_ROUTES = ['account', 'profile', 'booking-lookup', 'my-bookings', 'director-login', 'dashboard'];
   const PORTAL_TITLES = {
     'account': 'Log in',
+    'profile': 'Your profile',
+    'booking-lookup': 'Find your booking',
     'my-bookings': 'My Bookings',
     'director-login': 'Director sign-in',
     'dashboard': 'Director Dashboard'
@@ -1266,13 +1432,16 @@
     if (accountLink) {
       accountLink.hidden = director;
       if (session && session.role === 'customer') {
-        accountLink.href = '#my-bookings';
-        accountLink.textContent = 'My bookings';
+        accountLink.href = '#profile';
+        accountLink.textContent = 'Profile';
       } else {
         accountLink.href = '#account';
         accountLink.textContent = 'Log in';
       }
     }
+
+    const bookingsLink = $('#myBookingsNav');
+    if (bookingsLink) bookingsLink.hidden = !(session && session.role === 'customer');
 
     const logoutLink = $('#headerLogout');
     if (logoutLink) logoutLink.hidden = !session;
@@ -1326,7 +1495,7 @@
   }
 
   root.SNEUI = Object.freeze({
-    $, $$, el, fmtPeso, fmtDate, fmtDateTime, statusBadge, STATUS_LABELS,
+    $, $$, el, fmtPeso, fmtDate, fmtDateTime, statusBadge, STATUS_LABELS, downloadManifest,
     toast, createDialog, confirmDialog,
     setFieldError, clearFieldErrors, validateForm, showFormAlert, rules,
     countdownParts, formatCountdown, startCountdowns,
@@ -3361,6 +3530,191 @@
   SNE.onRoute('account', init);
 })();
 
+/* ---- traveler-profile.js ---- */
+(function () {
+  'use strict';
+  if (!document.getElementById('view-profile')) return;
+
+  const SNE = window.SNE;
+  const UI = window.SNEUI;
+  if (!SNE || !UI) return;
+
+  const { $, setFieldError, clearFieldErrors, showFormAlert, setBusy, toast, errorMessage, rules: R } = UI;
+  const nameRule = (value) => (/^[\p{L}][\p{L} .'-]*$/u.test(String(value || '').trim()) ? null : 'Enter a valid full name.');
+  const profileRules = {
+    profileName: [R.required('Full name'), R.minLen(2, 'Full name'), R.maxLen(100, 'Full name'), nameRule],
+    profileEmail: [R.required('Email address'), R.email()],
+    profilePhone: [R.phonePH(true)],
+    profileCurrentPassword: [R.required('Current password')]
+  };
+  const passwordRules = {
+    passwordCurrent: [R.required('Current password')],
+    passwordNew: [R.password()],
+    passwordConfirm: [
+      R.required('Password confirmation'),
+      (value) => (value === $('#passwordNew').value ? null : 'Passwords do not match.')
+    ]
+  };
+
+  function validate(form, alert, map) {
+    clearFieldErrors(form);
+    showFormAlert(alert, []);
+    const errors = [];
+    Object.keys(map).forEach((id) => {
+      const input = document.getElementById(id);
+      const message = map[id].map((check) => check(input.type === 'checkbox' ? input.checked : input.value.trim())).find(Boolean);
+      if (message) {
+        setFieldError(input, message);
+        errors.push(message);
+      }
+    });
+    if (errors.length) {
+      showFormAlert(alert, errors);
+      const first = form.querySelector('[aria-invalid="true"]');
+      if (first) first.focus();
+    }
+    return errors;
+  }
+
+  async function loadProfile() {
+    const session = await SNE.api.session();
+    if (!session || session.role !== 'customer') {
+      SNE.go(session && ['director', 'admin'].includes(session.role) ? 'dashboard' : 'account');
+      return;
+    }
+    SNE.syncAccountNav(session);
+    try {
+      const profile = await SNE.api.profile();
+      $('#profileName').value = profile.name || '';
+      $('#profileEmail').value = profile.email || '';
+      $('#profilePhone').value = profile.phone || '';
+      $('#profileCurrentPassword').value = '';
+    } catch (err) {
+      toast('Profile could not be loaded: ' + errorMessage(err), 'bad');
+    }
+  }
+
+  $('#profileForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const alert = $('#profileAlert');
+    if (validate(form, alert, profileRules).length) return;
+    const button = $('#profileSave');
+    setBusy(button, true, 'Saving…');
+    try {
+      const profile = await SNE.api.updateProfile({
+        name: $('#profileName').value.trim(),
+        email: $('#profileEmail').value.trim(),
+        phone: $('#profilePhone').value.trim(),
+        currentPassword: $('#profileCurrentPassword').value
+      });
+      $('#profileCurrentPassword').value = '';
+      SNE.syncAccountNav({ role: 'customer', name: profile.name, email: profile.email });
+      toast('Profile updated.', 'ok');
+    } catch (err) {
+      const fields = { name: 'profileName', email: 'profileEmail', phone: 'profilePhone', currentPassword: 'profileCurrentPassword' };
+      if (err.field && fields[err.field]) setFieldError(document.getElementById(fields[err.field]), err.message);
+      showFormAlert(alert, [errorMessage(err)]);
+    } finally {
+      setBusy(button, false);
+    }
+  });
+
+  $('#passwordNew').addEventListener('input', () => {
+    const confirm = $('#passwordConfirm');
+    if (confirm.value && confirm.getAttribute('aria-invalid') === 'true') {
+      setFieldError(confirm, passwordRules.passwordConfirm.map((check) => check(confirm.value)).find(Boolean));
+    }
+  });
+
+  $('#passwordForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const alert = $('#passwordAlert');
+    if (validate(form, alert, passwordRules).length) return;
+    const button = $('#passwordSave');
+    setBusy(button, true, 'Updating…');
+    try {
+      await SNE.api.changePassword({
+        currentPassword: $('#passwordCurrent').value,
+        newPassword: $('#passwordNew').value
+      });
+      form.reset();
+      toast('Password updated. Use the new password next time you sign in.', 'ok');
+    } catch (err) {
+      const fields = { currentPassword: 'passwordCurrent', newPassword: 'passwordNew' };
+      if (err.field && fields[err.field]) setFieldError(document.getElementById(fields[err.field]), err.message);
+      showFormAlert(alert, [errorMessage(err)]);
+    } finally {
+      setBusy(button, false);
+    }
+  });
+
+  SNE.onRoute('profile', loadProfile);
+})();
+
+/* ---- public-booking-lookup.js ---- */
+(function () {
+  'use strict';
+  if (!document.getElementById('view-booking-lookup')) return;
+
+  const SNE = window.SNE;
+  const UI = window.SNEUI;
+  if (!SNE || !UI) return;
+  const { $, setFieldError, clearFieldErrors, showFormAlert, setBusy, errorMessage, fmtDate, fmtPeso, statusBadge, rules: R } = UI;
+  const form = $('#bookingLookupForm');
+  const alert = $('#bookingLookupAlert');
+  const fields = {
+    lookupReference: [R.required('Booking reference'), R.maxLen(30, 'Booking reference')],
+    lookupEmail: [R.required('Email address'), R.email()]
+  };
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    clearFieldErrors(form);
+    showFormAlert(alert, []);
+    $('#bookingLookupResult').hidden = true;
+    const errors = [];
+    Object.keys(fields).forEach((id) => {
+      const input = document.getElementById(id);
+      const message = fields[id].map((check) => check(input.value.trim())).find(Boolean);
+      if (message) {
+        setFieldError(input, message);
+        errors.push(message);
+      }
+    });
+    if (errors.length) {
+      showFormAlert(alert, errors);
+      const first = form.querySelector('[aria-invalid="true"]');
+      if (first) first.focus();
+      return;
+    }
+
+    const button = $('#lookupSubmit');
+    setBusy(button, true, 'Searching…');
+    try {
+      const booking = await SNE.api.lookupBooking({
+        reference: $('#lookupReference').value.trim().toUpperCase(),
+        email: $('#lookupEmail').value.trim()
+      });
+      $('#lookupPackage').textContent = booking.packageName;
+      $('#lookupTrip').textContent = booking.nation + ' · ' + fmtDate(booking.departureDate);
+      $('#lookupInvoice').textContent = booking.invoice;
+      $('#lookupBadges').replaceChildren(statusBadge(booking.status), statusBadge(booking.paymentStatus));
+      $('#lookupTotal').textContent = fmtPeso(booking.total);
+      $('#lookupPaid').textContent = fmtPeso(booking.amountPaid);
+      $('#lookupBalance').textContent = fmtPeso(booking.balance);
+      $('#lookupDeadline').textContent = fmtDate(booking.deadlines.balanceDue);
+      $('#bookingLookupResult').hidden = false;
+      $('#bookingLookupResult').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } catch (err) {
+      showFormAlert(alert, [errorMessage(err)]);
+    } finally {
+      setBusy(button, false);
+    }
+  });
+})();
+
 /* ---- my-bookings.js ---- */
 /* ==========================================================================
    My Bookings (my-bookings.js)
@@ -3452,6 +3806,12 @@
 
     renderDeadlines(b);
     renderPassengers(b);
+    const passengers = Array.isArray(b.passengers) ? b.passengers : [];
+    const verified = passengers.filter((passenger) => passenger.verificationStatus === 'verified').length;
+    $('#exportManifestBtn').disabled = passengers.length === 0;
+    $('#manifestStatus').textContent = passengers.length && verified === passengers.length
+      ? 'Final manifest ready — all ' + passengers.length + ' passenger records are verified.'
+      : 'Manifest in progress — ' + verified + ' of ' + passengers.length + ' passenger records verified.';
     UI.startCountdowns();
   }
 
@@ -3519,6 +3879,8 @@
     const editable = passengerEditable(b);
 
     b.passengers.forEach((p) => {
+      const verification = [statusBadge(p.verificationStatus || 'pending')];
+      if (p.verificationNote) verification.push(el('span', { class: 'sne-muted sm', text: p.verificationNote }));
       const editBtn = el('button', {
         type: 'button',
         class: 'btn alt sm',
@@ -3532,7 +3894,9 @@
         el('td', { text: typeLabel(p.type) }),
         el('td', { text: p.dob ? fmtDate(p.dob) : '—' }),
         el('td', { text: p.idNumber || '—' }),
+        el('td', { text: p.diet || '—' }),
         el('td', { text: p.emergencyName ? p.emergencyName + (p.emergencyPhone ? ' · ' + p.emergencyPhone : '') : '—' }),
+        el('td', {}, verification),
         el('td', {}, [editBtn])
       ]));
     });
@@ -3700,6 +4064,10 @@
     const initial = state.bookings.find((b) => b.ref === state.selectedRef) || state.bookings[0];
     if (initial) openBooking(initial.ref);
   }
+
+  $('#exportManifestBtn').addEventListener('click', () => {
+    if (state.detail) UI.downloadManifest(state.detail);
+  });
 
   SNE.onRoute('my-bookings', init);
 })();
@@ -3906,7 +4274,7 @@
     $('#bqCount').textContent = 'Showing ' + state.bookings.length + ' booking' + (state.bookings.length === 1 ? '' : 's') + '.';
 
     if (!state.bookings.length) {
-      tbody.append(el('tr', {}, [el('td', { colspan: '7', class: 'sne-empty-cell', text: 'No bookings match these filters.' })]));
+      tbody.append(el('tr', {}, [el('td', { colspan: '8', class: 'sne-empty-cell', text: 'No bookings match these filters.' })]));
       return;
     }
 
@@ -3915,6 +4283,8 @@
         (control, previous) => updateBooking(b.ref, { status: control.value }, control, previous));
       const paySel = selectControl(PAYMENT_OPTIONS, b.paymentStatus, 'Payment status for ' + b.ref,
         (control, previous) => updateBooking(b.ref, { paymentStatus: control.value }, control, previous));
+      const manifestBtn = el('button', { type: 'button', class: 'btn alt sm', text: 'View / export' });
+      manifestBtn.addEventListener('click', () => openManifest(b));
 
       tbody.append(el('tr', {}, [
         el('td', {}, [
@@ -3927,9 +4297,52 @@
         el('td', { text: String(b.adults + b.children + b.infants) }),
         el('td', {}, [el('div', { text: fmtPeso(b.total) }), el('span', { class: 'sne-muted sm', text: 'Paid ' + fmtPeso(b.amountPaid) })]),
         el('td', {}, [statusSel]),
-        el('td', {}, [paySel])
+        el('td', {}, [paySel]),
+        el('td', {}, [manifestBtn])
       ]));
     });
+  }
+
+  async function openManifest(bookingSummary) {
+    try {
+      const booking = await SNE.api.booking(bookingSummary.ref);
+      const passengers = Array.isArray(booking.passengers) ? booking.passengers : [];
+      const verified = passengers.filter((passenger) => passenger.verificationStatus === 'verified').length;
+      const summary = el('p', {
+        class: 'notice sm',
+        text: passengers.length && verified === passengers.length
+          ? 'Final manifest: all ' + passengers.length + ' records are verified.'
+          : 'Draft manifest: ' + verified + ' of ' + passengers.length + ' records verified. Review all records before departure.'
+      });
+      const headings = ['Traveler', 'Type', 'Date of birth', 'ID / passport', 'Dietary needs', 'Emergency contact', 'Verification'];
+      const head = el('thead', {}, [el('tr', {}, headings.map((label) => el('th', { scope: 'col', text: label })))]);
+      const body = el('tbody', {}, passengers.map((passenger) => {
+        const contact = [passenger.emergencyName, passenger.emergencyPhone].filter(Boolean).join(' · ');
+        return el('tr', {}, [
+          el('td', { text: passenger.name || [passenger.firstName, passenger.lastName].filter(Boolean).join(' ') || 'Name needed' }),
+          el('td', { text: PASSENGER_TYPES[passenger.type] || passenger.type }),
+          el('td', { text: passenger.dob ? fmtDate(passenger.dob) : '—' }),
+          el('td', { text: passenger.idNumber || '—' }),
+          el('td', { text: passenger.diet || '—' }),
+          el('td', { text: contact || '—' }),
+          el('td', {}, [statusBadge(passenger.verificationStatus || 'pending')])
+        ]);
+      }));
+      const table = el('table', { class: 'sne-table' }, [head, body]);
+      dialog.setTitle('Passenger manifest · ' + booking.ref);
+      dialog.setBody([
+        el('p', { class: 'sne-muted sm', text: booking.packageName + ' · ' + booking.nation + ' · ' + fmtDate(booking.departureDate) }),
+        summary,
+        el('div', { class: 'sne-table-wrap' }, [table])
+      ]);
+      dialog.setActions([
+        { label: 'Close', class: 'btn alt', onClick: () => dialog.close() },
+        { label: 'Download manifest CSV', class: 'btn', disabled: passengers.length === 0, onClick: () => UI.downloadManifest(booking) }
+      ]);
+      dialog.open();
+    } catch (err) {
+      toast('Manifest could not be loaded: ' + errorMessage(err), 'bad');
+    }
   }
 
   function populateNationFilter() {
@@ -4045,15 +4458,21 @@
     $('#prCount').textContent = 'Showing ' + state.passengers.length + ' record' + (state.passengers.length === 1 ? '' : 's') + '.';
 
     if (!state.passengers.length) {
-      tbody.append(el('tr', {}, [el('td', { colspan: '8', class: 'sne-empty-cell', text: 'No passenger records match this search.' })]));
+      tbody.append(el('tr', {}, [el('td', { colspan: '9', class: 'sne-empty-cell', text: 'No passenger records match this search.' })]));
       return;
     }
 
     state.passengers.forEach((p) => {
       const editBtn = el('button', { type: 'button', class: 'btn alt sm', text: 'Edit', 'aria-label': 'Edit passenger ' + (p.name || p.id) });
+      const reviewBtn = el('button', { type: 'button', class: 'btn alt sm', text: 'Review', 'aria-label': 'Review verification for ' + (p.name || p.id) });
       const delBtn = el('button', { type: 'button', class: 'btn sm sne-danger', text: 'Delete', 'aria-label': 'Delete passenger record ' + (p.name || p.id) });
       editBtn.addEventListener('click', () => openPassengerForm(p));
+      reviewBtn.addEventListener('click', () => reviewPassenger(p));
       delBtn.addEventListener('click', () => deletePassenger(p));
+      const verification = [statusBadge(p.verificationStatus || 'pending')];
+      if (p.reviewedBy) verification.push(el('span', { class: 'sne-muted sm', text: 'Reviewed by ' + p.reviewedBy }));
+      if (p.reviewedAt) verification.push(el('span', { class: 'sne-muted sm', text: fmtDate(p.reviewedAt) }));
+      if (p.verificationNote) verification.push(el('span', { class: 'sne-muted sm', text: p.verificationNote }));
       tbody.append(el('tr', {}, [
         el('td', { text: p.name || 'Name needed' }),
         el('td', { text: PASSENGER_TYPES[p.type] || p.type }),
@@ -4062,10 +4481,52 @@
         el('td', { text: p.dob ? fmtDate(p.dob) : '—' }),
         el('td', { text: p.idNumber || '—' }),
         el('td', { text: p.emergencyName ? p.emergencyName + (p.emergencyPhone ? ' · ' + p.emergencyPhone : '') : '—' }),
+        el('td', {}, verification),
         el('td', { class: 'sne-actions' }, [
-          el('div', { class: 'sne-action-group' }, [editBtn, delBtn])
+          el('div', { class: 'sne-action-group' }, [reviewBtn, editBtn, delBtn])
         ])
       ]));
+    });
+  }
+
+  function reviewPassenger(passenger) {
+    const fields = [
+      {
+        name: 'status',
+        label: 'Verification status',
+        type: 'select',
+        options: [
+          ['pending', 'Pending review'],
+          ['verified', 'Verified'],
+          ['needs_review', 'Needs correction']
+        ],
+        default: 'pending',
+        rules: []
+      },
+      {
+        name: 'note',
+        label: 'Review note',
+        type: 'textarea',
+        max: 500,
+        hint: 'Required when you mark a record as needing correction.',
+        rules: [
+          (value) => ($('#f-status').value === 'needs_review' && !String(value).trim()
+            ? 'Explain what needs correction.'
+            : null),
+          (value) => (String(value).length <= 500 ? null : 'Keep the review note under 500 characters.')
+        ]
+      }
+    ];
+    openCrud({
+      title: 'Review passenger · ' + (passenger.name || passenger.bookingRef),
+      fields,
+      values: { status: passenger.verificationStatus || 'pending', note: passenger.verificationNote || '' },
+      submitLabel: 'Save review',
+      onSubmit: async (data) => {
+        await SNE.api.verifyPassenger(passenger.id, data);
+        toast('Passenger verification updated.', 'ok');
+        await refreshAll();
+      }
     });
   }
 
