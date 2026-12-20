@@ -17,7 +17,16 @@ ALTER TABLE tour_packages
 
 ALTER TABLE passengers
   ADD COLUMN emergency_phone VARCHAR(30) NULL;
+
+ALTER TABLE passengers ADD COLUMN verification_status ENUM('pending','verified','needs_review') NOT NULL DEFAULT 'pending';
+ALTER TABLE passengers ADD COLUMN verification_note VARCHAR(500) NULL;
+ALTER TABLE passengers ADD COLUMN reviewed_at DATETIME NULL;
+ALTER TABLE passengers ADD COLUMN reviewed_by INT UNSIGNED NULL;
+ALTER TABLE passengers
+  ADD CONSTRAINT fk_passenger_reviewer FOREIGN KEY (reviewed_by) REFERENCES users(user_id) ON DELETE SET NULL;
 ```
+
+For an existing database, run each statement only if that column or foreign key is not already present.
 
 Local sample accounts (seeded by the SQL import):
 
@@ -34,9 +43,12 @@ All requests and responses use JSON and PHP session cookies (`HttpOnly`, `SameSi
 | `POST` | `/api/auth/login` | Public | Log in; send `role: "director"` for the director portal |
 | `POST` | `/api/auth/logout` | Logged in | End the session |
 | `GET` | `/api/session` | Public | Read the current session |
+| `GET`, `PATCH` | `/api/account/profile` | Customer | Read or update name, email and phone; profile changes require the current password |
+| `PATCH` | `/api/account/password` | Customer | Change password after verifying the current password |
 | `GET` | `/api/packages` | Public / Director | Read packages; directors also see inactive packages |
 | `GET` | `/api/slots` | Public | Read departure availability |
 | `POST` | `/api/inquiries` | Public | Save a destination inquiry for agency follow-up |
+| `POST` | `/api/bookings/lookup` | Public | Look up booking status/deadline with both invoice reference and booking email; returns no passenger PII |
 | `GET` | `/api/bookings` | Logged in | Customer-owned bookings or director booking queue; supports `q`, `status`, and `nation` filters for directors |
 | `GET` | `/api/bookings/{invoiceRef}` | Logged in | Read a booking and its passenger records |
 | `POST` | `/api/bookings` | Customer | Create booking, line items, passengers, and invoice in one transaction |
@@ -46,6 +58,7 @@ All requests and responses use JSON and PHP session cookies (`HttpOnly`, `SameSi
 | `PATCH`, `DELETE` | `/api/inventory/{scheduleId}` | Director | Update or remove a departure |
 | `GET` | `/api/passengers` | Director | Search passenger records with booking/customer details; supports `q` |
 | `PATCH` | `/api/passengers/{passengerId}` | Customer / Director | Update an owned passenger record or a director-managed record |
+| `PATCH` | `/api/passengers/{passengerId}/verification` | Director | Mark a passenger pending, verified, or needing correction; correction status requires a note |
 | `DELETE` | `/api/passengers/{passengerId}` | Director | Remove a passenger record |
 | `POST` | `/api/packages` | Director | Create a tour package |
 | `PATCH`, `DELETE` | `/api/packages/{packageCode}` | Director | Update or remove a package |
@@ -55,6 +68,8 @@ All requests and responses use JSON and PHP session cookies (`HttpOnly`, `SameSi
 The package catalog's Book buttons open the shared booking modal without leaving the page. Inquiry submissions are saved in `inquiries`; automatic email delivery is not configured.
 
 Passenger reads and updates include separate emergency-contact name and phone fields; booking add-ons are read back from the saved booking line items.
+
+Customers can view and download their own passenger manifest from My Bookings. Directors can view/export a manifest from the booking queue. Exports include verification state and are marked `FINAL` only when every passenger is verified; otherwise the export is explicitly marked as a draft. Updating passenger details resets verification to pending so changed records are reviewed again.
 
 Package create/update bodies use `code` (create only), `nation`, `name`, `dur` (for example `4D3N`), whole-number `base` and `peak` prices, and boolean `active`. The package stores the peak-price surcharge as a template for new peak departures; each departure stores its own surcharge snapshot. Inventory bodies use `packageCode`, `date` (`YYYY-MM-DD`), `season` (`Regular` or `Peak`), `capacity` (1–200), and boolean `active`. Departures with non-cancelled bookings cannot be deleted, and capacity cannot be reduced below seats already reserved.
 

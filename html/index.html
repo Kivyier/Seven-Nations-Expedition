@@ -32,14 +32,16 @@
         <a href="#director" data-public-nav>Director</a>
         <a href="#packages" data-public-nav>Packages &amp; Bookings</a>
         <a href="#faq" data-public-nav>FAQ and inquiry</a>
-        <a href="#account" id="accountNav">Log in</a>
+        <a href="#booking-lookup" id="bookingLookupNav" data-public-nav>Find a booking</a>
         <a href="#director-login" data-public-nav>Staff</a>
         <a href="#dashboard" data-director-nav hidden>Dashboard overview</a>
         <a href="#dashboard" data-dashboard-target="dash-bookings" data-director-nav hidden>Bookings</a>
         <a href="#dashboard" data-dashboard-target="dash-packages" data-director-nav hidden>Packages</a>
         <a href="#dashboard" data-dashboard-target="dash-inventory" data-director-nav hidden>Inventory</a>
         <a href="#dashboard" data-dashboard-target="dash-passengers" data-director-nav hidden>Passengers</a>
+        <a href="#my-bookings" id="myBookingsNav" hidden>My bookings</a>
         <a href="#logout" id="headerLogout" hidden>Log out</a>
+        <a href="#account" id="accountNav">Log in</a>
       </nav>
     </div>
   </header>
@@ -724,7 +726,11 @@
             </div>
           </div>
 
-          <h3 class="sne-subhead">Passenger records</h3>
+          <div class="sne-subhead-row">
+            <h3 class="sne-subhead">Passenger manifest</h3>
+            <button type="button" class="btn alt sm" id="exportManifestBtn" disabled>Download manifest CSV</button>
+          </div>
+          <p class="sne-hint" id="manifestStatus" role="status"></p>
           <div class="sne-table-wrap">
             <table class="sne-table" aria-describedby="paxNote">
               <caption class="sr-only">Passenger records for this booking</caption>
@@ -734,7 +740,9 @@
                   <th scope="col">Type</th>
                   <th scope="col">Date of birth</th>
                   <th scope="col">ID / passport</th>
+                  <th scope="col">Dietary needs</th>
                   <th scope="col">Emergency contact</th>
+                  <th scope="col">Verification</th>
                   <th scope="col"><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
@@ -745,6 +753,108 @@
         </div>
       </section>
     </div>
+    </section>
+
+    <!-- ===== Public booking lookup ===== -->
+    <section class="portal-view wrap sne-main" id="view-booking-lookup" data-route="booking-lookup" hidden>
+      <div class="sne-page-head">
+        <div>
+          <p class="eyebrow">Reservation help</p>
+          <h1>Find your booking</h1>
+          <p class="lead">Look up booking status and deadlines without signing in. For your privacy, the reference and booking email must match.</p>
+        </div>
+      </div>
+      <div class="card sne-lookup-card">
+        <form id="bookingLookupForm" class="sne-form" novalidate>
+          <div class="form-alert" id="bookingLookupAlert" tabindex="-1" role="alert" hidden></div>
+          <div>
+            <label for="lookupReference">Booking or invoice reference</label>
+            <input id="lookupReference" autocomplete="off" maxlength="30" placeholder="Enter your booking reference" required>
+          </div>
+          <div>
+            <label for="lookupEmail">Email used for the booking</label>
+            <input id="lookupEmail" type="email" autocomplete="email" placeholder="you@example.com" required>
+          </div>
+          <button type="submit" class="btn block" id="lookupSubmit">Find booking</button>
+        </form>
+        <section id="bookingLookupResult" class="sne-lookup-result" aria-live="polite" hidden>
+          <div class="sne-detail-head">
+            <div>
+              <p class="eyebrow">Reservation</p>
+              <h2 id="lookupPackage"></h2>
+              <p class="sne-muted" id="lookupTrip"></p>
+            </div>
+            <div class="sne-badges" id="lookupBadges"></div>
+          </div>
+          <p class="sne-invoice">
+            <span><span class="sne-label">Reference</span><strong class="sne-invoice-ref" id="lookupInvoice"></strong></span>
+          </p>
+          <dl class="sne-facts">
+            <div><dt>Total</dt><dd id="lookupTotal"></dd></div>
+            <div><dt>Paid</dt><dd id="lookupPaid"></dd></div>
+            <div><dt>Balance</dt><dd id="lookupBalance"></dd></div>
+            <div><dt>Balance deadline</dt><dd id="lookupDeadline"></dd></div>
+          </dl>
+          <p class="sne-hint">For passenger details or changes, sign in to your traveler account.</p>
+        </section>
+      </div>
+    </section>
+
+    <!-- ===== Customer profile ===== -->
+    <section class="portal-view wrap sne-main" id="view-profile" data-route="profile" hidden>
+      <div class="sne-page-head">
+        <div>
+          <p class="eyebrow">Traveler account</p>
+          <h1>Your profile</h1>
+          <p class="lead">Keep your contact details current and manage your sign-in password.</p>
+        </div>
+        <a class="btn alt" href="#my-bookings">My bookings</a>
+      </div>
+      <div class="sne-profile-grid">
+        <section class="card sne-profile-card" aria-labelledby="profileDetailsTitle">
+          <h2 id="profileDetailsTitle">Profile details</h2>
+          <form id="profileForm" class="sne-form" novalidate>
+            <div class="form-alert" id="profileAlert" tabindex="-1" role="alert" hidden></div>
+            <div>
+              <label for="profileName">Full name</label>
+              <input id="profileName" autocomplete="name" maxlength="100" required>
+            </div>
+            <div>
+              <label for="profileEmail">Email address</label>
+              <input id="profileEmail" type="email" autocomplete="email" maxlength="100" required>
+            </div>
+            <div>
+              <label for="profilePhone">Mobile number <span class="sne-optional">(optional)</span></label>
+              <input id="profilePhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0917 123 4567">
+            </div>
+            <div>
+              <label for="profileCurrentPassword">Current password to save changes</label>
+              <input id="profileCurrentPassword" type="password" autocomplete="current-password" required>
+            </div>
+            <button type="submit" class="btn" id="profileSave">Save profile</button>
+          </form>
+        </section>
+        <section class="card sne-profile-card" aria-labelledby="changePasswordTitle">
+          <h2 id="changePasswordTitle">Change password</h2>
+          <form id="passwordForm" class="sne-form" novalidate>
+            <div class="form-alert" id="passwordAlert" tabindex="-1" role="alert" hidden></div>
+            <div>
+              <label for="passwordCurrent">Current password</label>
+              <input id="passwordCurrent" type="password" autocomplete="current-password" required>
+            </div>
+            <div>
+              <label for="passwordNew">New password</label>
+              <input id="passwordNew" type="password" autocomplete="new-password" aria-describedby="profilePasswordHint" required>
+              <p class="sne-hint" id="profilePasswordHint">At least 8 characters, with a letter and a number.</p>
+            </div>
+            <div>
+              <label for="passwordConfirm">Confirm new password</label>
+              <input id="passwordConfirm" type="password" autocomplete="new-password" required>
+            </div>
+            <button type="submit" class="btn" id="passwordSave">Update password</button>
+          </form>
+        </section>
+      </div>
     </section>
 
     <!-- ===== Portal view: director-login ===== -->
@@ -848,6 +958,7 @@
               <th scope="col">Total / paid</th>
               <th scope="col">Booking status</th>
               <th scope="col">Payment</th>
+              <th scope="col">Manifest</th>
             </tr>
           </thead>
           <tbody id="bqRows"></tbody>
@@ -922,7 +1033,10 @@
     <!-- Passenger records -->
     <section class="card sne-panel" id="dash-passengers" aria-labelledby="passengersTitle">
       <div class="sne-panel-head">
-        <h2 id="passengersTitle">Passenger records</h2>
+        <div>
+          <h2 id="passengersTitle">Passenger records</h2>
+          <p class="sne-hint">Review each traveler’s ID and contact details, then mark verified or note corrections needed.</p>
+        </div>
         <p class="sne-hint" id="prCount" role="status"></p>
       </div>
       <div class="sne-toolbar" role="search">
@@ -943,6 +1057,7 @@
               <th scope="col">Date of birth</th>
               <th scope="col">ID / passport</th>
               <th scope="col">Emergency contact</th>
+              <th scope="col">Verification</th>
               <th scope="col"><span class="sr-only">Actions</span></th>
             </tr>
           </thead>

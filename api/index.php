@@ -25,6 +25,68 @@ try {
     if ($method === 'GET' && $path === '/session') {
         json_response(isset($_SESSION['user']) ? public_user($_SESSION['user']) : null);
     }
+    if ($method === 'GET' && $path === '/account/profile') {
+        $user = require_role('customer');
+        $stmt = $pdo->prepare('SELECT c.full_name, c.email, c.phone
+            FROM clients c JOIN users u ON u.user_id = c.user_id
+            WHERE c.user_id = ? AND u.is_active = 1');
+        $stmt->execute([$user['user_id']]);
+        $profile = $stmt->fetch();
+        if (!$profile) json_response(['message' => 'Customer profile not found.'], 404);
+        json_response(['name' => $profile['full_name'], 'email' => $profile['email'], 'phone' => $profile['phone'] ?? '']);
+    }
+    if ($method === 'PATCH' && $path === '/account/profile') {
+        $user = require_role('customer');
+        $name = clean_string($body['name'] ?? '', 'name', 2, 100);
+        if (!preg_match("/^[\\p{L}][\\p{L} .'-]*$/u", $name)) json_response(['message' => 'Enter a valid full name.', 'field' => 'name'], 422);
+        $email = strtolower(trim((string)($body['email'] ?? '')));
+        $phone = preg_replace('/[\\s-]/', '', trim((string)($body['phone'] ?? '')));
+        $currentPassword = (string)($body['currentPassword'] ?? '');
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 100) json_response(['message' => 'Enter a valid email address.', 'field' => 'email'], 422);
+        if ($phone !== '' && !preg_match('/^(\\+63|0)9[0-9]{9}$/', $phone)) json_response(['message' => 'Enter a valid Philippine mobile number.', 'field' => 'phone'], 422);
+
+        $stmt = $pdo->prepare('SELECT password_hash FROM users WHERE user_id = ? AND is_active = 1');
+        $stmt->execute([$user['user_id']]);
+        $passwordHash = $stmt->fetchColumn();
+        if (!$passwordHash || !password_verify($currentPassword, $passwordHash)) {
+            json_response(['message' => 'Your current password is incorrect.', 'field' => 'currentPassword'], 401);
+        }
+        $stmt = $pdo->prepare('SELECT user_id FROM users WHERE email = ? AND user_id <> ? UNION
+            SELECT user_id FROM clients WHERE email = ? AND user_id <> ? LIMIT 1');
+        $stmt->execute([$email, $user['user_id'], $email, $user['user_id']]);
+        if ($stmt->fetchColumn()) json_response(['message' => 'An account with this email already exists.', 'field' => 'email'], 409);
+
+        $pdo->beginTransaction();
+        $stmt = $pdo->prepare('UPDATE users SET email = ? WHERE user_id = ?');
+        $stmt->execute([$email, $user['user_id']]);
+        $stmt = $pdo->prepare('UPDATE clients SET full_name = ?, email = ?, phone = NULLIF(?, \'\') WHERE user_id = ?');
+        $stmt->execute([$name, $email, $phone, $user['user_id']]);
+        $pdo->commit();
+        $_SESSION['user']['full_name'] = $name;
+        $_SESSION['user']['email'] = $email;
+        json_response(['name' => $name, 'email' => $email, 'phone' => $phone]);
+    }
+    if ($method === 'PATCH' && $path === '/account/password') {
+        $user = require_role('customer');
+        $currentPassword = (string)($body['currentPassword'] ?? '');
+        $newPassword = (string)($body['newPassword'] ?? '');
+        $stmt = $pdo->prepare('SELECT password_hash FROM users WHERE user_id = ? AND is_active = 1');
+        $stmt->execute([$user['user_id']]);
+        $passwordHash = $stmt->fetchColumn();
+        if (!$passwordHash || !password_verify($currentPassword, $passwordHash)) {
+            json_response(['message' => 'Your current password is incorrect.', 'field' => 'currentPassword'], 401);
+        }
+        if (strlen($newPassword) < 8 || !preg_match('/[A-Za-z]/', $newPassword) || !preg_match('/[0-9]/', $newPassword)) {
+            json_response(['message' => 'Password needs at least 8 characters, including a letter and a number.', 'field' => 'newPassword'], 422);
+        }
+        if (password_verify($newPassword, $passwordHash)) {
+            json_response(['message' => 'Choose a password different from your current one.', 'field' => 'newPassword'], 422);
+        }
+        $stmt = $pdo->prepare('UPDATE users SET password_hash = ? WHERE user_id = ?');
+        $stmt->execute([password_hash($newPassword, PASSWORD_DEFAULT), $user['user_id']]);
+        session_regenerate_id(true);
+        json_response(['ok' => true]);
+    }
     if ($method === 'POST' && $path === '/auth/register') {
         $first = clean_string($body['firstName'] ?? '', 'firstName', 2, 40);
         $last = clean_string($body['lastName'] ?? '', 'lastName', 2, 40);
@@ -178,12 +240,15 @@ try {
     if ($method === 'GET' && $path === '/passengers') {
         require_director();
         $sql = 'SELECT pax.passenger_id, pax.full_name, pax.passenger_type, pax.birthdate,
-                pax.id_passport, pax.dietary_req, pax.emergency_contact, pax.emergency_phone, b.invoice_ref,
+                pax.id_passport, pax.dietary_req, pax.emergency_contact, pax.emergency_phone,
+                pax.verification_status, pax.verification_note, pax.reviewed_at, reviewer.email AS reviewed_by,
+                b.invoice_ref,
                 c.full_name AS customer_name, d.departure_date
             FROM passengers pax
             JOIN bookings b ON b.booking_id = pax.booking_id
             JOIN clients c ON c.client_id = b.client_id
             JOIN departure_schedules d ON d.schedule_id = b.schedule_id
+            LEFT JOIN users reviewer ON reviewer.user_id = pax.reviewed_by
             WHERE 1 = 1';
         $params = [];
         if (!empty($query['q'])) {
@@ -206,6 +271,10 @@ try {
             'diet' => $p['dietary_req'],
             'emergencyName' => $p['emergency_contact'],
             'emergencyPhone' => $p['emergency_phone'] ?? '',
+            'verificationStatus' => $p['verification_status'],
+            'verificationNote' => $p['verification_note'] ?? '',
+            'reviewedAt' => $p['reviewed_at'],
+            'reviewedBy' => $p['reviewed_by'],
         ], $stmt->fetchAll());
         json_response($passengers);
     }
@@ -361,6 +430,31 @@ try {
         $pdo->commit();
         json_response(booking_view($pdo, get_booking($pdo, $reference)));
     }
+    if ($method === 'POST' && $path === '/bookings/lookup') {
+        $reference = strtoupper(trim((string)($body['reference'] ?? '')));
+        $email = strtolower(trim((string)($body['email'] ?? '')));
+        if ($reference === '' || strlen($reference) > 30 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            json_response(['message' => 'Enter a booking reference and valid booking email.'], 422);
+        }
+        $stmt = $pdo->prepare(booking_select() . ' WHERE UPPER(b.invoice_ref) = ? AND LOWER(c.email) = ? LIMIT 1');
+        $stmt->execute([$reference, $email]);
+        $booking = $stmt->fetch();
+        if (!$booking) json_response(['message' => 'No booking matched those details. Check the reference and booking email.'], 404);
+        $view = booking_view($pdo, $booking);
+        json_response([
+            'ref' => $view['ref'],
+            'invoice' => $view['invoice'],
+            'packageName' => $view['packageName'],
+            'nation' => $view['nation'],
+            'departureDate' => $view['departureDate'],
+            'status' => $view['status'],
+            'paymentStatus' => $view['paymentStatus'],
+            'total' => $view['total'],
+            'amountPaid' => $view['amountPaid'],
+            'balance' => $view['balance'],
+            'deadlines' => ['balanceDue' => $view['deadlines']['balanceDue']],
+        ]);
+    }
     if ($method === 'POST' && $path === '/bookings') {
         $session = require_role('customer'); $adults = body_int($body, 'adults', 1, 20);
         $children = body_int($body, 'children', 0, 20); $infants = body_int($body, 'infants', 0, 20);
@@ -436,6 +530,29 @@ try {
         $pdo->commit();
         json_response(booking_view($pdo, get_booking($pdo, $reference), true), 201);
     }
+    if ($method === 'PATCH' && preg_match('#^/passengers/([^/]+)/verification$#', $path, $match)) {
+        $director = require_director();
+        $id = filter_var(rawurldecode($match[1]), FILTER_VALIDATE_INT);
+        if ($id === false || $id < 1) json_response(['message' => 'Passenger record not found.'], 404);
+        $status = (string)($body['status'] ?? '');
+        $note = trim((string)($body['note'] ?? ''));
+        if (!in_array($status, ['pending', 'verified', 'needs_review'], true)) {
+            json_response(['message' => 'Choose a valid verification status.', 'field' => 'status'], 422);
+        }
+        if (mb_strlen($note) > 500) json_response(['message' => 'Keep the review note under 500 characters.', 'field' => 'note'], 422);
+        if ($status === 'needs_review' && $note === '') {
+            json_response(['message' => 'Add a note explaining what needs correction.', 'field' => 'note'], 422);
+        }
+        $stmt = $pdo->prepare('SELECT passenger_id FROM passengers WHERE passenger_id = ?');
+        $stmt->execute([$id]);
+        if (!$stmt->fetchColumn()) json_response(['message' => 'Passenger record not found.'], 404);
+        $stmt = $pdo->prepare('UPDATE passengers SET verification_status = ?, verification_note = NULLIF(?, \'\'),
+            reviewed_at = CASE WHEN ? = \'pending\' THEN NULL ELSE NOW() END,
+            reviewed_by = CASE WHEN ? = \'pending\' THEN NULL ELSE ? END
+            WHERE passenger_id = ?');
+        $stmt->execute([$status, $note, $status, $status, $director['user_id'], $id]);
+        json_response(['id' => (string)$id, 'verificationStatus' => $status, 'verificationNote' => $note]);
+    }
     if ($method === 'PATCH' && preg_match('#^/passengers/([^/]+)$#', $path, $match)) {
         $session = require_role(); $id = filter_var(rawurldecode($match[1]), FILTER_VALIDATE_INT);
         if ($session['role'] !== 'customer') $session = require_director();
@@ -452,7 +569,10 @@ try {
         if ($passport !== '' && !preg_match('/^[A-Za-z0-9-]{4,30}$/', $passport)) json_response(['message' => 'ID or passport number should be 4 to 30 letters or digits.', 'field' => 'idNumber'], 422);
         if (mb_strlen($emergencyName) > 80) json_response(['message' => 'Emergency contact name is too long.', 'field' => 'emergencyName'], 422);
         if ($emergencyPhone !== '' && !preg_match('/^\\+?[0-9 ()-]{7,30}$/', $emergencyPhone)) json_response(['message' => 'Enter a valid emergency contact number.', 'field' => 'emergencyPhone'], 422);
-        $stmt = $pdo->prepare('UPDATE passengers SET full_name = ?, birthdate = NULLIF(?, \'\'), id_passport = NULLIF(?, \'\'), dietary_req = ?, emergency_contact = ?, emergency_phone = NULLIF(?, \'\') WHERE passenger_id = ?');
+        $stmt = $pdo->prepare('UPDATE passengers SET full_name = ?, birthdate = NULLIF(?, \'\'), id_passport = NULLIF(?, \'\'),
+            dietary_req = ?, emergency_contact = ?, emergency_phone = NULLIF(?, \'\'),
+            verification_status = \'pending\', verification_note = NULL, reviewed_at = NULL, reviewed_by = NULL
+            WHERE passenger_id = ?');
         $stmt->execute([$fullName, $dob, $passport, mb_substr(trim((string)($body['diet'] ?? '')), 0, 255), $emergencyName, $emergencyPhone, $id]);
         $stmt = $pdo->prepare('SELECT passenger_id, full_name, passenger_type, birthdate, id_passport, dietary_req, emergency_contact, emergency_phone FROM passengers WHERE passenger_id = ?');
         $stmt->execute([$id]); $p = $stmt->fetch();
