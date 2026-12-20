@@ -4,6 +4,8 @@
 
 This branch contains the PHP 8+ / MySQL backend for customer authentication and bookings, plus the director dashboard APIs for booking operations, package/departure inventory, passenger records, and KPI reporting. Database queries use PDO prepared statements.
 
+The transparent, Canva-ready SVG logo is available at [`image/seven-nations-expedition-logo.svg`](image/seven-nations-expedition-logo.svg).
+
 1. Place this repository in `C:\laragon\www\Seven-Nations-Expedition` and start Apache and MySQL from Laragon.
 2. Import `database/schema.sql` in HeidiSQL or run `mysql -u root < database/schema.sql` from a terminal. The script creates the `seven_nations_expedition` database, all seven nations and sample tour packages/departures, plus a demo booking and passenger record.
 3. Copy `api/config.example.php` to `api/config.php` and set the MySQL host, database, username, and password for your Laragon installation. `api/config.php` is ignored by Git.
