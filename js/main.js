@@ -3012,7 +3012,8 @@
       const firstOpen = options.find((option) => !option.disabled && option.value);
       if (preferred || firstOpen) (preferred || firstOpen).selected = true;
 
-      const table = Array.from(document.querySelectorAll('main table')).find((candidate) => /Season/i.test(candidate.textContent));
+      const table = document.querySelector('.region-hero')
+        && Array.from(document.querySelectorAll('main table')).find((candidate) => /Season/i.test(candidate.textContent));
       const tbody = table && table.querySelector('tbody');
       if (tbody) {
         tbody.replaceChildren(...departures.map((slot) => {
