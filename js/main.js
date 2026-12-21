@@ -3020,12 +3020,12 @@
               summaryList([
                 ['Booking reference', booking.ref],
                 ['Invoice reference', booking.invoice],
-                ['Package', `${booking.nation}: ${booking.packageName} (${booking.packageCode})`],
+                ['Package', `${s.pkg.nation}: ${s.pkg.name} (${s.pkg.code})`],
                 ['Departure', `${s.dep.label}${s.dep.season === 'Peak' ? ' (peak)' : ''}`],
                 ['Tier', s.tierName],
                 ['Travelers', travelers.join(', ')],
                 ['Add-ons', s.addons.length ? s.addons.map((a) => a.label).join(', ') : 'None'],
-                ['Total', peso(booking.total)],
+                ['Total', peso(q.total)],
                 ['Payment request', `${planNames[s.plan]} via ${methodNames[s.method]} · ${peso(q.dueNow)}`]
               ]),
               el('p', { class: 'notice sm', text: 'No payment is processed online. The selected payment amount is pending agency verification.' }),
