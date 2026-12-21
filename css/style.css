@@ -2362,6 +2362,9 @@ body.is-portal > main > :not(.portal-view) { display: none !important; }
 body.is-portal .sitefoot,
 body.is-portal .dock,
 body.is-portal .floating-compass-wrap { display: none !important; }
+body.is-auth-entry .top #menu,
+body.is-auth-entry .top .menu-btn,
+body.is-auth-entry .top nav { display: none !important; }
 html.director-entry [data-public-nav],
 html.director-entry #accountNav,
 html.director-entry #myBookingsNav,
