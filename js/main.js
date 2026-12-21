@@ -1096,7 +1096,8 @@
       toast('This booking has no passenger records to export.', 'bad');
       return;
     }
-    const allVerified = passengers.every((passenger) => passenger.verificationStatus === 'verified');
+    const verificationSupported = passengers.every((passenger) => passenger.verificationSupported !== false);
+    const allVerified = verificationSupported && passengers.every((passenger) => passenger.verificationStatus === 'verified');
     const columns = [
       'Booking reference', 'Invoice reference', 'Package', 'Nation', 'Departure',
       'Traveler', 'Guest type', 'Date of birth', 'ID/passport', 'Dietary requirements',
@@ -1105,9 +1106,10 @@
     const rows = passengers.map((passenger) => [
       booking.ref, booking.invoice, booking.packageName, booking.nation, booking.departureDate,
       passenger.name || [passenger.firstName, passenger.lastName].filter(Boolean).join(' '),
-      passenger.type, passenger.dob, passenger.idNumber, passenger.diet,
-      passenger.emergencyName, passenger.emergencyPhone, passenger.verificationStatus || 'pending',
-      allVerified ? 'FINAL' : 'DRAFT - review pending'
+      passenger.type, passenger.dobSupported === false ? 'Not stored' : passenger.dob,
+      passenger.idNumber, passenger.diet, passenger.emergencyName, passenger.emergencyPhone,
+      verificationSupported ? (passenger.verificationStatus || 'pending') : 'Not tracked',
+      allVerified ? 'FINAL' : (verificationSupported ? 'DRAFT - review pending' : 'DRAFT - verification not tracked')
     ]);
     const csv = [columns, ...rows].map((row) => row.map(csvField).join(',')).join('\r\n');
     const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' });
@@ -1361,6 +1363,8 @@
 
   /* ---------- Portal router: one page, hash routes ---------- */
   const PORTAL_ROUTES = ['account', 'profile', 'booking-lookup', 'my-bookings', 'director-login', 'dashboard'];
+  const DIRECTOR_ROUTES = ['director-login', 'dashboard'];
+  const isDirectorPortal = new URLSearchParams(window.location.search).get('portal') === 'director';
   const PORTAL_TITLES = {
     'account': 'Log in',
     'profile': 'Your profile',
@@ -1386,10 +1390,34 @@
     else window.location.hash = route;
   }
 
+  function redirectToDirectorPortal(route) {
+    const url = new URL(window.location.href);
+    url.searchParams.set('portal', 'director');
+    url.hash = route;
+    window.location.replace(url.href);
+  }
+
+  function redirectToCustomerPortal(route) {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('portal');
+    url.hash = route;
+    window.location.replace(url.href);
+  }
+
   function showRoute(hash) {
+    if (!isDirectorPortal && DIRECTOR_ROUTES.includes(hash)) {
+      redirectToDirectorPortal(hash);
+      return;
+    }
+    if (isDirectorPortal && !DIRECTOR_ROUTES.includes(hash)) {
+      hash = 'director-login';
+      window.history.replaceState(null, '', window.location.pathname + window.location.search + '#director-login');
+    }
+
     const wasPortal = document.body.classList.contains('is-portal');
     const isPortal = PORTAL_ROUTES.includes(hash);
     document.body.classList.toggle('is-portal', isPortal);
+    document.body.classList.toggle('is-director-entry', isDirectorPortal);
     $$('.portal-view').forEach((view) => {
       view.hidden = !(isPortal && view.dataset.route === hash);
     });
@@ -1413,7 +1441,9 @@
 
   function startRouter() {
     window.addEventListener('hashchange', () => showRoute(routeFromHash()));
-    if (!routeFromHash()) window.history.replaceState(null, '', '#account');
+    if (!routeFromHash()) {
+      window.history.replaceState(null, '', isDirectorPortal ? '?portal=director#director-login' : '#account');
+    }
     showRoute(routeFromHash());
   }
 
@@ -1425,12 +1455,12 @@
   function syncHeaderNavigation(session) {
     headerSession = session || null;
     const director = Boolean(session && (session.role === 'director' || session.role === 'admin'));
-    $$('[data-public-nav]').forEach((link) => { link.hidden = director; });
+    $$('[data-public-nav]').forEach((link) => { link.hidden = director || isDirectorPortal; });
     $$('[data-director-nav]').forEach((link) => { link.hidden = !director; });
 
     const accountLink = $('#accountNav');
     if (accountLink) {
-      accountLink.hidden = director;
+      accountLink.hidden = director || isDirectorPortal;
       if (session && session.role === 'customer') {
         accountLink.href = '#profile';
         accountLink.textContent = 'Profile';
@@ -1441,7 +1471,7 @@
     }
 
     const bookingsLink = $('#myBookingsNav');
-    if (bookingsLink) bookingsLink.hidden = !(session && session.role === 'customer');
+    if (bookingsLink) bookingsLink.hidden = isDirectorPortal || !(session && session.role === 'customer');
 
     const logoutLink = $('#headerLogout');
     if (logoutLink) logoutLink.hidden = !session;
@@ -1490,7 +1520,12 @@
 
   if (nav) {
     root.SNE.api.session()
-      .then(syncHeaderNavigation)
+      .then((session) => {
+        syncHeaderNavigation(session);
+        if (isDirectorPortal && session && session.role === 'customer') {
+          redirectToCustomerPortal('account');
+        }
+      })
       .catch((err) => toast('Unable to verify your sign-in: ' + errorMessage(err), 'bad'));
   }
 
@@ -3807,11 +3842,14 @@
     renderDeadlines(b);
     renderPassengers(b);
     const passengers = Array.isArray(b.passengers) ? b.passengers : [];
+    const verificationSupported = passengers.every((passenger) => passenger.verificationSupported !== false);
     const verified = passengers.filter((passenger) => passenger.verificationStatus === 'verified').length;
     $('#exportManifestBtn').disabled = passengers.length === 0;
-    $('#manifestStatus').textContent = passengers.length && verified === passengers.length
-      ? 'Final manifest ready — all ' + passengers.length + ' passenger records are verified.'
-      : 'Manifest in progress — ' + verified + ' of ' + passengers.length + ' passenger records verified.';
+    $('#manifestStatus').textContent = !verificationSupported
+      ? 'Manifest in progress — verification is not tracked by the current database schema.'
+      : (passengers.length && verified === passengers.length
+        ? 'Final manifest ready — all ' + passengers.length + ' passenger records are verified.'
+        : 'Manifest in progress — ' + verified + ' of ' + passengers.length + ' passenger records verified.');
     UI.startCountdowns();
   }
 
@@ -3879,7 +3917,9 @@
     const editable = passengerEditable(b);
 
     b.passengers.forEach((p) => {
-      const verification = [statusBadge(p.verificationStatus || 'pending')];
+      const verification = p.verificationSupported === false
+        ? [el('span', { class: 'sne-muted sm', text: 'Not tracked by current schema' })]
+        : [statusBadge(p.verificationStatus || 'pending')];
       if (p.verificationNote) verification.push(el('span', { class: 'sne-muted sm', text: p.verificationNote }));
       const editBtn = el('button', {
         type: 'button',
@@ -3892,7 +3932,7 @@
       rows.append(el('tr', {}, [
         el('td', { text: p.name || 'Name needed' }),
         el('td', { text: typeLabel(p.type) }),
-        el('td', { text: p.dob ? fmtDate(p.dob) : '—' }),
+        el('td', { text: p.dobSupported === false ? 'Not stored' : (p.dob ? fmtDate(p.dob) : '—') }),
         el('td', { text: p.idNumber || '—' }),
         el('td', { text: p.diet || '—' }),
         el('td', { text: p.emergencyName ? p.emergencyName + (p.emergencyPhone ? ' · ' + p.emergencyPhone : '') : '—' }),
@@ -3909,6 +3949,17 @@
   /* ---------- Passenger edit dialog ---------- */
   function buildPassengerForm(p) {
     const today = SNE.helpers.todayIso();
+    const identityFields = [];
+    if (p.dobSupported !== false) {
+      identityFields.push(el('div', {}, [
+        el('label', { for: 'paxDob', text: 'Date of birth' }),
+        el('input', { id: 'paxDob', type: 'date', max: today, value: p.dob || '' })
+      ]));
+    }
+    identityFields.push(el('div', {}, [
+      el('label', { for: 'paxId', text: 'ID or passport number' }),
+      el('input', { id: 'paxId', autocomplete: 'off', value: p.idNumber || '' })
+    ]));
     return el('form', { id: 'paxForm', class: 'sne-form', novalidate: true }, [
       el('div', { class: 'form-alert', id: 'paxAlert', tabindex: '-1', role: 'alert', hidden: true }),
       el('div', { class: 'sne-two-col' }, [
@@ -3921,16 +3972,7 @@
           el('input', { id: 'paxLast', autocomplete: 'off', value: nameParts(p).lastName })
         ])
       ]),
-      el('div', { class: 'sne-two-col' }, [
-        el('div', {}, [
-          el('label', { for: 'paxDob', text: 'Date of birth' }),
-          el('input', { id: 'paxDob', type: 'date', max: today, value: p.dob || '' })
-        ]),
-        el('div', {}, [
-          el('label', { for: 'paxId', text: 'ID or passport number' }),
-          el('input', { id: 'paxId', autocomplete: 'off', value: p.idNumber || '' })
-        ])
-      ]),
+      el('div', { class: 'sne-two-col' }, identityFields),
       el('div', { class: 'sne-two-col' }, [
         el('div', {}, [
           el('label', { for: 'paxEcName', text: 'Emergency contact name' }),
@@ -4009,20 +4051,22 @@
     const saveBtn = Array.from(dlg.footer.querySelectorAll('button')).find((b) => b.textContent === 'Save changes');
     setBusy(saveBtn, true, 'Saving…');
     try {
-      await SNE.api.updatePassenger(p.id, {
+      const changes = {
         firstName: $('#paxFirst').value.trim(),
         lastName: $('#paxLast').value.trim(),
-        dob: $('#paxDob').value,
         idNumber: $('#paxId').value.trim(),
         emergencyName: $('#paxEcName').value.trim(),
         emergencyPhone: $('#paxEcPhone').value.trim(),
         diet: $('#paxDiet').value.trim()
-      });
+      };
+      if (p.dobSupported !== false) changes.dob = $('#paxDob').value;
+      await SNE.api.updatePassenger(p.id, changes);
       toast('Passenger record saved.', 'ok');
       dlg.close();
       await openBooking(state.selectedRef);
     } catch (err) {
-      const fieldMap = { firstName: 'paxFirst', lastName: 'paxLast', dob: 'paxDob', idNumber: 'paxId', emergencyName: 'paxEcName', emergencyPhone: 'paxEcPhone' };
+      const fieldMap = { firstName: 'paxFirst', lastName: 'paxLast', idNumber: 'paxId', emergencyName: 'paxEcName', emergencyPhone: 'paxEcPhone' };
+      if (p.dobSupported !== false) fieldMap.dob = 'paxDob';
       if (err.field && fieldMap[err.field]) setFieldError(document.getElementById(fieldMap[err.field]), err.message);
       showFormAlert(alert, [errorMessage(err)]);
       setBusy(saveBtn, false);
@@ -4179,7 +4223,9 @@
           setFieldError, clearFieldErrors, showFormAlert, createDialog, confirmDialog, rules: R } = UI;
 
   const STATUS_OPTIONS = ['pending', 'confirmed', 'cancelled'];
-  const PAYMENT_OPTIONS = ['unpaid', 'deposit', 'paid', 'refunded'];
+  const PAYMENT_OPTIONS = SNE.config.apiBase
+    ? ['unpaid', 'deposit', 'paid']
+    : ['unpaid', 'deposit', 'paid', 'refunded'];
   const DURATION_OPTIONS = ['2D1N', '3D2N', '3D3N', '4D3N', '5D4N', '6D5N'];
   const PASSENGER_TYPES = { adult: 'Adult', child: 'Child', infant: 'Infant' };
 
@@ -4307,12 +4353,15 @@
     try {
       const booking = await SNE.api.booking(bookingSummary.ref);
       const passengers = Array.isArray(booking.passengers) ? booking.passengers : [];
+      const verificationSupported = passengers.every((passenger) => passenger.verificationSupported !== false);
       const verified = passengers.filter((passenger) => passenger.verificationStatus === 'verified').length;
       const summary = el('p', {
         class: 'notice sm',
-        text: passengers.length && verified === passengers.length
-          ? 'Final manifest: all ' + passengers.length + ' records are verified.'
-          : 'Draft manifest: ' + verified + ' of ' + passengers.length + ' records verified. Review all records before departure.'
+        text: !verificationSupported
+          ? 'Draft manifest: passenger verification is not tracked by the current database schema.'
+          : (passengers.length && verified === passengers.length
+            ? 'Final manifest: all ' + passengers.length + ' records are verified.'
+            : 'Draft manifest: ' + verified + ' of ' + passengers.length + ' records verified. Review all records before departure.')
       });
       const headings = ['Traveler', 'Type', 'Date of birth', 'ID / passport', 'Dietary needs', 'Emergency contact', 'Verification'];
       const head = el('thead', {}, [el('tr', {}, headings.map((label) => el('th', { scope: 'col', text: label })))]);
@@ -4321,11 +4370,13 @@
         return el('tr', {}, [
           el('td', { text: passenger.name || [passenger.firstName, passenger.lastName].filter(Boolean).join(' ') || 'Name needed' }),
           el('td', { text: PASSENGER_TYPES[passenger.type] || passenger.type }),
-          el('td', { text: passenger.dob ? fmtDate(passenger.dob) : '—' }),
+          el('td', { text: passenger.dobSupported === false ? 'Not stored' : (passenger.dob ? fmtDate(passenger.dob) : '—') }),
           el('td', { text: passenger.idNumber || '—' }),
           el('td', { text: passenger.diet || '—' }),
           el('td', { text: contact || '—' }),
-          el('td', {}, [statusBadge(passenger.verificationStatus || 'pending')])
+          el('td', {}, [passenger.verificationSupported === false
+            ? el('span', { class: 'sne-muted sm', text: 'Not tracked' })
+            : statusBadge(passenger.verificationStatus || 'pending')])
         ]);
       }));
       const table = el('table', { class: 'sne-table' }, [head, body]);
@@ -4467,9 +4518,11 @@
       const reviewBtn = el('button', { type: 'button', class: 'btn alt sm', text: 'Review', 'aria-label': 'Review verification for ' + (p.name || p.id) });
       const delBtn = el('button', { type: 'button', class: 'btn sm sne-danger', text: 'Delete', 'aria-label': 'Delete passenger record ' + (p.name || p.id) });
       editBtn.addEventListener('click', () => openPassengerForm(p));
-      reviewBtn.addEventListener('click', () => reviewPassenger(p));
+      if (p.verificationSupported !== false) reviewBtn.addEventListener('click', () => reviewPassenger(p));
       delBtn.addEventListener('click', () => deletePassenger(p));
-      const verification = [statusBadge(p.verificationStatus || 'pending')];
+      const verification = p.verificationSupported === false
+        ? [el('span', { class: 'sne-muted sm', text: 'Not tracked by current schema' })]
+        : [statusBadge(p.verificationStatus || 'pending')];
       if (p.reviewedBy) verification.push(el('span', { class: 'sne-muted sm', text: 'Reviewed by ' + p.reviewedBy }));
       if (p.reviewedAt) verification.push(el('span', { class: 'sne-muted sm', text: fmtDate(p.reviewedAt) }));
       if (p.verificationNote) verification.push(el('span', { class: 'sne-muted sm', text: p.verificationNote }));
@@ -4478,12 +4531,14 @@
         el('td', { text: PASSENGER_TYPES[p.type] || p.type }),
         el('td', {}, [el('div', { text: p.bookingRef }), el('span', { class: 'sne-muted sm', text: p.customerName })]),
         el('td', { text: fmtDate(p.departureDate) }),
-        el('td', { text: p.dob ? fmtDate(p.dob) : '—' }),
+        el('td', { text: p.dobSupported === false ? 'Not stored' : (p.dob ? fmtDate(p.dob) : '—') }),
         el('td', { text: p.idNumber || '—' }),
         el('td', { text: p.emergencyName ? p.emergencyName + (p.emergencyPhone ? ' · ' + p.emergencyPhone : '') : '—' }),
         el('td', {}, verification),
         el('td', { class: 'sne-actions' }, [
-          el('div', { class: 'sne-action-group' }, [reviewBtn, editBtn, delBtn])
+          el('div', { class: 'sne-action-group' }, [
+            ...(p.verificationSupported === false ? [] : [reviewBtn]), editBtn, delBtn
+          ])
         ])
       ]));
     });
@@ -4703,7 +4758,7 @@
   /* ---------- Slot inventory CRUD ---------- */
   function slotFields(existing) {
     const packageOptions = state.packages.map((p) => [p.code, p.code + ' · ' + p.nation]);
-    return [
+    const fields = [
       { name: 'packageCode', label: 'Package', type: 'select', options: packageOptions, disabled: Boolean(existing), rules: [] },
       { name: 'date', label: 'Departure date', type: 'date', min: SNE.helpers.todayIso(), disabled: Boolean(existing),
         hint: existing ? 'Package and date are fixed once created. Delete and re-add to move a departure.' : '',
@@ -4712,6 +4767,7 @@
       { name: 'capacity', label: 'Seat capacity', type: 'number', min: 1, max: 200, step: 1, rules: [R.integer(1, 200, 'Capacity')] },
       { name: 'active', label: 'Open for booking', type: 'checkbox', default: true, rules: [] }
     ];
+    return SNE.config.apiBase ? fields.filter((field) => field.name !== 'active') : fields;
   }
 
   function openSlotForm(existing) {
@@ -4739,7 +4795,7 @@
   async function deleteSlot(slot) {
     const ok = await confirmDialog({
       title: 'Delete this departure?',
-      message: slot.packageName + ' on ' + fmtDate(slot.date) + '. Use Inactive instead if you only want to pause sales. This cannot be undone.',
+      message: slot.packageName + ' on ' + fmtDate(slot.date) + '. This cannot be undone.',
       confirmLabel: 'Delete departure',
       danger: true
     });
@@ -4755,15 +4811,18 @@
 
   /* ---------- Passenger records CRUD ---------- */
   function passengerFields(p) {
-    return [
+    const fields = [
       { name: 'firstName', label: 'First name (as on ID)', rules: [R.required('First name'), R.minLen(2, 'First name'), R.maxLen(40, 'First name'), (v) => (/^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ.'\- ]*$/.test(String(v || '').trim()) ? null : 'First name should use letters only.')] },
       { name: 'lastName', label: 'Last name', rules: [R.required('Last name'), R.minLen(2, 'Last name'), R.maxLen(40, 'Last name'), (v) => (/^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ.'\- ]*$/.test(String(v || '').trim()) ? null : 'Last name should use letters only.')] },
-      { name: 'dob', label: 'Date of birth', type: 'date', max: SNE.helpers.todayIso(), rules: [(v) => (!v || v <= SNE.helpers.todayIso() ? null : 'Date of birth cannot be in the future.')] },
       { name: 'idNumber', label: 'ID or passport number', rules: [(v) => (!v || /^[A-Za-z0-9-]{4,30}$/.test(v) ? null : 'Use 4 to 30 letters or digits.')] },
       { name: 'emergencyName', label: 'Emergency contact name', rules: [R.maxLen(80, 'Emergency contact name')] },
       { name: 'emergencyPhone', label: 'Emergency contact number', rules: [(v) => (!v || /^\+?[0-9 ()-]{7,20}$/.test(v) ? null : 'Enter a valid contact number.')] },
       { name: 'diet', label: 'Dietary needs or medical notes', type: 'textarea', max: 200, rules: [R.maxLen(200, 'Notes')] }
     ];
+    if (p.dobSupported !== false) {
+      fields.splice(2, 0, { name: 'dob', label: 'Date of birth', type: 'date', max: SNE.helpers.todayIso(), rules: [(v) => (!v || v <= SNE.helpers.todayIso() ? null : 'Date of birth cannot be in the future.')] });
+    }
+    return fields;
   }
 
   function openPassengerForm(p) {
