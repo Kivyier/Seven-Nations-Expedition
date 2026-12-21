@@ -2,7 +2,7 @@
 
 ## Laragon setup (existing database)
 
-The local website uses the existing `seven_nations_expedition` database and its current ERD. The API maps to the existing tables; it does not migrate or alter them. Do not import `database/schema.sql` or run `ALTER TABLE` statements against this database.
+The local website uses the existing `seven_nations_expedition` database and its current ERD. The API maps to the existing tables; it does not migrate or alter them. `database/existing_erd_setup.sql` is a schema-and-demo-seed export for setting up a fresh local copy of this ERD; import it only into an empty database, never into the already-populated database. Do not import `database/schema.sql` with this compatibility API because it describes a different schema.
 
 1. Place this repository in `C:\laragon\www\Seven-Nations-Expedition` and start Apache and MySQL from Laragon.
 2. Copy `api/config.example.php` to `api/config.php` and set the host, database (`seven_nations_expedition`), and a local MySQL account with access to that database. `api/config.php` is ignored by Git.
