@@ -1,37 +1,19 @@
 # Seven-Nations-Expedition
 
-## Laragon setup (PHP API branch)
+## Laragon setup (existing database)
 
-This branch contains the PHP 8+ / MySQL backend for customer authentication, bookings, and saved travel inquiries, plus the director dashboard APIs for booking operations, package/departure inventory, passenger records, and KPI reporting. Database queries use PDO prepared statements.
+The local website uses the existing `seven_nations_expedition` database and its current ERD. The API maps to the existing tables; it does not migrate or alter them. Do not import `database/schema.sql` or run `ALTER TABLE` statements against this database.
 
 1. Place this repository in `C:\laragon\www\Seven-Nations-Expedition` and start Apache and MySQL from Laragon.
-2. Import `database/schema.sql` in HeidiSQL or run `mysql -u root < database/schema.sql` from a terminal. The script creates the `seven_nations_expedition` database, all seven nations and sample tour packages/departures, plus a demo booking and passenger record.
-3. Copy `api/config.example.php` to `api/config.php` and set the MySQL host, database, username, and password for your Laragon installation. `api/config.php` is ignored by Git.
-4. Open `http://localhost/Seven-Nations-Expedition/html/index.html`. The pages use same-origin requests to `api/`; Apache `mod_rewrite` and `AllowOverride All` must be enabled for the API routes.
+2. Copy `api/config.example.php` to `api/config.php` and set the host, database (`seven_nations_expedition`), and a local MySQL account with access to that database. `api/config.php` is ignored by Git.
+3. Open `http://localhost/Seven-Nations-Expedition/html/index.html` for the customer portal. The director sign-in uses `http://localhost/Seven-Nations-Expedition/html/index.html?portal=director#director-login`; it reuses the existing page and is not linked from customer navigation. A signed-in customer is redirected back to the customer portal. The URL itself is not access control: PHP role checks protect director routes and data. Both flows use same-origin requests to `api/`; Apache `mod_rewrite` and `AllowOverride All` must be enabled.
 
-If you are upgrading a database created before these API updates, add any missing columns before using the updated API. Run only the `ALTER TABLE` statements for columns that are not already present:
+The existing database is seeded with seven regions, seven tour packages, 21 departure schedules, demo customer/director accounts, and a sample booking with a passenger and payment record.
 
-```sql
-ALTER TABLE tour_packages
-  ADD COLUMN peak_surcharge_pct DECIMAL(5,2) NOT NULL DEFAULT 25.00;
+Local sample accounts (already seeded in the existing database):
 
-ALTER TABLE passengers
-  ADD COLUMN emergency_phone VARCHAR(30) NULL;
-
-ALTER TABLE passengers ADD COLUMN verification_status ENUM('pending','verified','needs_review') NOT NULL DEFAULT 'pending';
-ALTER TABLE passengers ADD COLUMN verification_note VARCHAR(500) NULL;
-ALTER TABLE passengers ADD COLUMN reviewed_at DATETIME NULL;
-ALTER TABLE passengers ADD COLUMN reviewed_by INT UNSIGNED NULL;
-ALTER TABLE passengers
-  ADD CONSTRAINT fk_passenger_reviewer FOREIGN KEY (reviewed_by) REFERENCES users(user_id) ON DELETE SET NULL;
-```
-
-For an existing database, run each statement only if that column or foreign key is not already present.
-
-Local sample accounts (seeded by the SQL import):
-
-- Customer: `traveler@example.com` / `Travel2026`
-- Director: `director@sevennations.test` / `Director2026`
+- Customer: `customer@sevennations.local` / `CustomerDemo2026!`
+- Director: `director@sevennations.local` / `DirectorDemo2026!`
 
 ### API routes
 
@@ -58,26 +40,26 @@ All requests and responses use JSON and PHP session cookies (`HttpOnly`, `SameSi
 | `PATCH`, `DELETE` | `/api/inventory/{scheduleId}` | Director | Update or remove a departure |
 | `GET` | `/api/passengers` | Director | Search passenger records with booking/customer details; supports `q` |
 | `PATCH` | `/api/passengers/{passengerId}` | Customer / Director | Update an owned passenger record or a director-managed record |
-| `PATCH` | `/api/passengers/{passengerId}/verification` | Director | Mark a passenger pending, verified, or needing correction; correction status requires a note |
+| `PATCH` | `/api/passengers/{passengerId}/verification` | Director | Returns `409`; the retained ERD has no passenger-verification fields |
 | `DELETE` | `/api/passengers/{passengerId}` | Director | Remove a passenger record |
 | `POST` | `/api/packages` | Director | Create a tour package |
 | `PATCH`, `DELETE` | `/api/packages/{packageCode}` | Director | Update or remove a package |
 
-`POST /api/bookings` expects `packageCode`, numeric `slotId`, a tier (`standard`, `comfort`, or `premium`), traveler counts (`adults`, `children`, `infants`), optional add-on codes, a payment plan/method, and lead-passenger details. Prices are calculated from the database; the request never controls the invoice total. Booking, line-item, pending payment request, passenger, and remaining-slot writes run in one transaction. The site does not process payments online; directors verify payments separately.
+`POST /api/bookings` expects `packageCode`, numeric `slotId`, a tier (`standard`, `comfort`, or `premium`), traveler counts (`adults`, `children`, `infants`), optional add-on codes, a payment plan/method, and lead-passenger details. Prices are calculated from the database; the request never controls the invoice total. Booking, itemized fare, pending payment request, passenger, and remaining-slot writes run in one transaction. The site does not process payments online; directors verify payments separately.
 
 The package catalog's Book buttons open the shared booking modal without leaving the page. Inquiry submissions are saved in `inquiries`; automatic email delivery is not configured.
 
-Passenger reads and updates include separate emergency-contact name and phone fields; booking add-ons are read back from the saved booking line items.
+Passenger reads and updates include emergency-contact name/phone, ID/passport, and dietary details; booking add-ons are read back from saved booking items.
 
-Customers can view and download their own passenger manifest from My Bookings. Directors can view/export a manifest from the booking queue. Exports include verification state and are marked `FINAL` only when every passenger is verified; otherwise the export is explicitly marked as a draft. Updating passenger details resets verification to pending so changed records are reviewed again.
+Customers can view and download their own passenger manifest from My Bookings. Directors can view, update, and delete passenger records. The retained ERD does not store passenger dates of birth or verification state, so those fields are not offered and manifests remain drafts.
 
 Package create/update bodies use `code` (create only), `nation`, `name`, `dur` (for example `4D3N`), whole-number `base` and `peak` prices, and boolean `active`. The package stores the peak-price surcharge as a template for new peak departures; each departure stores its own surcharge snapshot. Inventory bodies use `packageCode`, `date` (`YYYY-MM-DD`), `season` (`Regular` or `Peak`), `capacity` (1–200), and boolean `active`. Departures with non-cancelled bookings cannot be deleted, and capacity cannot be reduced below seats already reserved.
 
-Booking updates accept `status` (`pending`, `confirmed`, or `cancelled`) and/or `paymentStatus` (`unpaid`, `deposit`, `paid`, or `refunded`). The payment-status control records a director's manual local demo verification in `payments`; it is not a payment processor. Dashboard revenue sums verified payments.
+Booking updates accept `status` (`pending`, `confirmed`, or `cancelled`) and/or `paymentStatus` (`unpaid`, `deposit`, or `paid`). The payment-status control records a director's manual local demo verification in `payments`; it is not a payment processor. The retained ERD has no refund status. Dashboard revenue sums verified payments.
 
 ### Backend setup notes
 
-- Customer records are authorized through the authenticated user-to-client relationship. Director sessions accept `director` and `admin` roles; customer sessions cannot access director-only data.
+- Customer sessions are tied to the existing `customer_accounts.client_id` relationship. Director sessions use the existing `users.admin_id`; customer sessions cannot access director-only data.
 - API output is JSON encoded, and the shared `escape_html()` helper is available for any server-rendered output. Browser UI code should continue to use text nodes/textContent for untrusted values.
-- Package and schedule CRUD validates dates, supported nations, prices, season, capacity, and active state on the server. All SQL values are bound as parameters.
+- Package and schedule CRUD validates dates, supported nations, prices, season, and capacity on the server. Schedule availability is derived from departure date and remaining slots because the retained ERD has no separate departure active-state field. All SQL values are bound as parameters.
 - Never commit `api/config.php` or real passwords. Change the demo credentials before using a non-local deployment.

@@ -2328,6 +2328,12 @@ body.is-portal > main > :not(.portal-view) { display: none !important; }
 body.is-portal .sitefoot,
 body.is-portal .dock,
 body.is-portal .floating-compass-wrap { display: none !important; }
+html.director-entry [data-public-nav],
+html.director-entry #accountNav,
+html.director-entry #myBookingsNav,
+body.is-director-entry [data-public-nav],
+body.is-director-entry #accountNav,
+body.is-director-entry #myBookingsNav { display: none !important; }
 .sne-page-actions { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
 .sne-subnav {
   display: flex;
