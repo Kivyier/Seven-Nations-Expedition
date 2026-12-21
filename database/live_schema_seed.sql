@@ -1,4 +1,4 @@
--- Existing ERD snapshot for the current API compatibility layer.
+-- Snapshot of the live database schema used by the API compatibility layer.
 -- Includes the demo seed data. Import only into an empty selected database.
 -- Do not apply to a populated shared database.
 -- MySQL dump 10.13  Distrib 8.4.3, for Win64 (x86_64)
