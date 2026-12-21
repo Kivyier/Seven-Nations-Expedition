@@ -585,8 +585,8 @@ try {
         ]);
         $bookingId = (int)$pdo->lastInsertId();
         $line = $pdo->prepare('INSERT INTO booking_items (booking_id, description, quantity, unit_price, line_total) VALUES (?, ?, ?, ?, ?)');
-        $line->execute([$bookingId, $slot['package_code'] . ' ' . ucfirst($tier) . ' departure ' . $slot['departure_date'], $adults, $fare, $adults * $fare]);
-        if ($children > 0) $line->execute([$bookingId, $slot['package_code'] . ' child fare', $children, $childFare, $children * $childFare]);
+        $line->execute([$bookingId, $slot['code'] . ' ' . ucfirst($tier) . ' departure ' . $slot['departure_date'], $adults, $fare, $adults * $fare]);
+        if ($children > 0) $line->execute([$bookingId, $slot['code'] . ' child fare', $children, $childFare, $children * $childFare]);
         foreach ($requested as $code) $line->execute([$bookingId, 'Add-on: ' . $addons[$code][0], 1, $addons[$code][1], $addons[$code][1]]);
         $payment = $pdo->prepare("INSERT INTO payments (booking_id, method, amount, status) VALUES (?, ?, ?, 'pending')");
         $payment->execute([$bookingId, $paymentMethods[$method], $dueNow]);

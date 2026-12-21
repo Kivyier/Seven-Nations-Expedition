@@ -1,24 +1,26 @@
 # Seven-Nations-Expedition
 
-## Laragon setup (existing database)
+## Local setup (Laragon)
 
-The local website uses the existing `seven_nations_expedition` database. `database/live_schema_seed.sql` is a snapshot for recreating the API database in an empty database; never import it into an already-populated database. Before using the passenger manifest features with an existing database, back it up and run `database/migrations/20261221_add_passenger_manifest_fields.sql` once. The migration adds traveler type, birthdate, emergency phone, and verification/review fields without deleting existing passenger data. Do not import `database/schema.sql` with this compatibility API because it describes a different schema.
+Requirements: PHP 8.1+ with `pdo_mysql` and `mbstring`, MySQL 8.0+, and Apache with `mod_rewrite` and `AllowOverride All`. The SQL seed uses MySQL 8's `utf8mb4_0900_ai_ci` collation.
 
 1. Place this repository in `C:\laragon\www\Seven-Nations-Expedition` and start Apache and MySQL from Laragon.
-2. Copy `api/config.example.php` to `api/config.php` and set the host, database (`seven_nations_expedition`), and a local MySQL account with access to that database. `api/config.php` is ignored by Git.
-3. Back up the existing database and run the passenger manifest migration above once. It is not applied automatically by the website.
-4. Open `http://localhost/Seven-Nations-Expedition/html/customer` for the customer portal or `http://localhost/Seven-Nations-Expedition/html/director` for director sign-in. Both short routes reuse the existing portal page; the older `html/index.html` URLs continue to work. A signed-in customer is redirected back to the customer portal. These URLs are not access control: PHP role checks protect director routes and data. The routes and API use same-origin requests; Apache `mod_rewrite` and `AllowOverride All` must be enabled.
+2. For a fresh install, create an empty `seven_nations_expedition` database in phpMyAdmin, select it, and import `database/live_schema_seed.sql`. This seed supplies the current API schema, seven regions/packages, 21 departures, sample booking/passenger/payment data, and demo accounts. Import it only into an empty database.
+3. Copy `api/config.example.php` to `api/config.php` and set the host, database (`seven_nations_expedition`), and a local MySQL account with access to that database. `api/config.php` is ignored by Git.
+4. Open `http://localhost/Seven-Nations-Expedition/html/customer` for the customer portal or `http://localhost/Seven-Nations-Expedition/html/director` for director sign-in. Both short routes reuse the existing portal page; the older `html/index.html` URLs continue to work. A signed-in customer is redirected back to the customer portal. These URLs are not access control: PHP role checks protect director routes and data. The routes and API use same-origin requests.
 
-The existing database is seeded with seven regions, seven tour packages, 21 departure schedules, demo customer/director accounts, and a sample booking with a passenger and payment record.
+### Using an existing database
 
-Local sample accounts (already seeded in the existing database):
+If the existing database does not already have the passenger-manifest fields, back it up and run `database/migrations/20261221_add_passenger_manifest_fields.sql` once against the configured database. It adds traveler type, birthdate, emergency phone, and verification/review fields without deleting existing passenger data. The migration is not applied automatically. Never import `database/live_schema_seed.sql` into a populated database. Do not import `database/schema.sql` with this compatibility API because it describes a different schema.
+
+Local sample accounts from the fresh seed:
 
 - Customer: `customer@sevennations.local` / `CustomerDemo2026!`
 - Director: `director@sevennations.local` / `DirectorDemo2026!`
 
 ### API routes
 
-All requests and responses use JSON and PHP session cookies (`HttpOnly`, `SameSite=Lax`). Director routes require a logged-in `director` or `admin` account. Customer accounts cannot read or change director data.
+All requests and responses use JSON and PHP session cookies (`HttpOnly`, `SameSite=Lax`). Director routes require a logged-in `director`, `admin`, or `super_admin` account. Customer accounts cannot read or change director data.
 
 | Method | Route | Access | Purpose |
 | --- | --- | --- | --- |

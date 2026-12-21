@@ -52,7 +52,7 @@
     { code: 'MOND-01', slug: 'mondstadt', nation: 'Mondstadt', name: 'The City of Freedom Expedition',               dur: '3D2N', base: 12500, peak: 15600, active: true },
     { code: 'LIYU-02', slug: 'liyue',     nation: 'Liyue',     name: 'The Harbor of Stone and Commerce',             dur: '4D3N', base: 15000, peak: 18800, active: true },
     { code: 'INAZ-03', slug: 'inazuma',   nation: 'Inazuma',   name: 'The Realm of Eternal Thunder',                 dur: '4D3N', base: 18000, peak: 22500, active: true },
-    { code: 'SUME-04', slug: 'sumeru',    nation: 'Sumeru',    name: 'The City of Wisdom & Rainforest Retreat',      dur: '3D3N', base: 14000, peak: 17500, active: true },
+    { code: 'SUME-04', slug: 'sumeru',    nation: 'Sumeru',    name: 'The City of Wisdom & Rainforest Retreat',      dur: '3D2N', base: 14000, peak: 17500, active: true },
     { code: 'FONT-05', slug: 'fontaine',  nation: 'Fontaine',  name: 'The Capital of Justice, Steam, and Aquanics',  dur: '5D4N', base: 20000, peak: 25000, active: true },
     { code: 'NATL-06', slug: 'natlan',    nation: 'Natlan',    name: 'The Land of Ash, Hot Springs, and Valor',      dur: '4D3N', base: 16500, peak: 20600, active: true },
     { code: 'SNEZ-07', slug: 'snezhnaya', nation: 'Snezhnaya', name: 'The Eternal White Tundra',                     dur: '5D4N', base: 22000, peak: 27500, active: true }
@@ -968,16 +968,34 @@
   }
 
   async function remoteRequest(method, path, body) {
-    const res = await fetch(CONFIG.apiBase + '/api' + path, {
-      method,
-      credentials: 'include',
-      headers: body ? { 'Content-Type': 'application/json' } : {},
-      body: body ? JSON.stringify(body) : undefined
-    });
-    let data = {};
-    try { data = await res.json(); } catch (_) { data = {}; }
-    if (!res.ok) throw new ApiError(res.status, data.message || 'Request failed.', data.field);
-    return data;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 20000);
+    try {
+      const res = await fetch(CONFIG.apiBase + '/api' + path, {
+        method,
+        credentials: 'include',
+        headers: body ? { 'Content-Type': 'application/json' } : {},
+        body: body ? JSON.stringify(body) : undefined,
+        signal: controller.signal
+      });
+      let data;
+      try {
+        data = await res.json();
+      } catch (err) {
+        if (err && err.name === 'AbortError') throw err;
+        throw new ApiError(502, 'The server returned an invalid response.');
+      }
+      if (!res.ok) throw new ApiError(res.status, data.message || 'Request failed.', data.field);
+      return data;
+    } catch (err) {
+      if (err instanceof ApiError) throw err;
+      if (err && err.name === 'AbortError') {
+        throw new ApiError(408, 'The server took too long to respond. Please try again.');
+      }
+      throw new ApiError(0, 'Unable to reach the server. Check your connection and try again.');
+    } finally {
+      clearTimeout(timeoutId);
+    }
   }
 
   function call(method, path, body) {
@@ -1034,7 +1052,15 @@
   root.SNE.ApiError = ApiError;
   root.SNE.api = Object.freeze(api);
   root.SNE.addons = ADDONS;
-  root.SNE.helpers = Object.freeze({ todayIso, deadlineFor, priceFor, amountPaidFor, splitName });
+  root.SNE.helpers = Object.freeze({
+    todayIso,
+    deadlineFor,
+    priceFor,
+    amountPaidFor,
+    splitName,
+    isValidIdNumber: (value) => ID_RE.test(value),
+    isValidContactPhone: (value) => PHONE_RE.test(value)
+  });
   root.SNE.resetDemoData = function () {
     storage.remove(CONFIG.dbKey);
     storage.remove(CONFIG.sessionKey);
@@ -1443,6 +1469,7 @@
     const isPortal = PORTAL_ROUTES.includes(hash);
     document.body.classList.toggle('is-portal', isPortal);
     document.body.classList.toggle('is-director-entry', isDirectorPortal);
+    document.body.classList.toggle('is-auth-entry', hash === 'account' || hash === 'director-login');
     $$('.portal-view').forEach((view) => {
       view.hidden = !(isPortal && view.dataset.route === hash);
     });
@@ -1628,7 +1655,7 @@
       name: 'The City of Wisdom & Rainforest Retreat',
       base: 14000,
       peak: 17500,
-      katheryneNote: '“Wisdom lies in Sumeru’s rainforests—3D3N adventures begin at ₱14,000.”',
+      katheryneNote: '“Wisdom lies in Sumeru’s rainforests—3D2N adventures begin at ₱14,000.”',
       directorTip: 'Wear breathable cotton and waterproof boots—rainforest canopy trails stay misty until noon.',
       packingTips: [
         'Insect repellent & rain poncho for rainforest',
@@ -2061,27 +2088,32 @@
      5. LANDING PAGE: PACKAGES, SAVED HEARTS & BOOKING PREVIEWS
      ======================================================================== */
   function initSavedPersistence() {
-    const checkboxes = $$('.pkg .toggle');
+    const pkgListWrap = $('#pkgListWrap');
     const savedLabel = $('label[for="onlysaved"]');
-    if (!checkboxes.length) return;
+    if (!pkgListWrap) return;
 
-    const savedIds = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    let savedIds = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
 
     const updateBadge = () => {
+      const checkboxes = $$('.pkg .toggle');
       const count = checkboxes.filter((cb) => cb.checked).length;
       if (savedLabel) {
         savedLabel.textContent = count ? `♥ Saved only (${count})` : '♥ Saved only';
       }
     };
 
-    checkboxes.forEach((cb) => {
-      if (savedIds.includes(cb.id)) cb.checked = true;
-
-      cb.addEventListener('change', () => {
-        const current = checkboxes.filter((c) => c.checked).map((c) => c.id);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
-        updateBadge();
-      });
+    $$('.pkg .toggle').forEach((checkbox) => {
+      if (savedIds.includes(checkbox.id)) checkbox.checked = true;
+    });
+    window.SNE.restoreSavedPackage = (card) => {
+      const checkbox = $('.toggle', card);
+      if (checkbox && savedIds.includes(checkbox.id)) checkbox.checked = true;
+    };
+    pkgListWrap.addEventListener('change', (event) => {
+      if (!event.target.matches('.pkg .toggle')) return;
+      savedIds = $$('.pkg .toggle:checked').map((checkbox) => checkbox.id);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(savedIds));
+      updateBadge();
     });
 
     updateBadge();
@@ -2109,7 +2141,7 @@
 
   function initPackageFilter() {
     const form  = $('#filter');
-    const cards = $$('.pkg');
+    let cards = $$('.pkg');
     if (!form || !cards.length) return;
 
     const savedOnly  = $('#onlysaved');
@@ -2145,7 +2177,7 @@
       if (f.dur    && card.dataset.dur    !== f.dur)    return false;
       if (f.style  && card.dataset.style  !== f.style)  return false;
       if (f.date) {
-        const code = PACKAGE_LIST.find((pkg) => pkg.nation === card.dataset.nation)?.code;
+        const code = card.dataset.packageCode || PACKAGE_LIST.find((pkg) => pkg.nation === card.dataset.nation)?.code;
         const liveSlots = window.SNE.liveSlots;
         if (Array.isArray(liveSlots)) {
           if (!liveSlots.some((slot) => slot.packageCode === code && slot.bookable && slot.date >= f.date)) return false;
@@ -2185,6 +2217,7 @@
     }
 
     function apply() {
+      cards = $$('.pkg');
       syncOptionAvailability();
       const f = readFilters();
       let shown = 0;
@@ -2678,7 +2711,11 @@
     }
     if (!form) return;
 
-    const initialPkg = PACKAGES[$('#pk', form)?.value] || PACKAGES.natlan;
+    const initialOption = $('#pk', form)?.selectedOptions[0];
+    const initialCode = initialOption?.dataset.packageCode;
+    const initialPkg = window.SNE.livePackages?.find((pkg) => pkg.code === initialCode)
+      || PACKAGES[$('#pk', form)?.value]
+      || PACKAGES.natlan;
 
     const parentCard = homeMode ? null : form.closest('.card');
     if (parentCard && parentCard !== form) {
@@ -2791,16 +2828,22 @@
         openBookingModal(anchor);
       });
     });
-    $$('[data-book-package]').forEach((button) => {
-      button.addEventListener('click', () => {
+    const packageList = $('#pkgListWrap');
+    if (packageList) {
+      packageList.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-book-package]');
+        if (!button) return;
         const key = button.dataset.bookPackage;
-        if (PACKAGES[key]) {
-          $('#pk', form).value = key;
-          $('#pk', form).dispatchEvent(new Event('change', { bubbles: true }));
+        const option = Array.from(pkSelect.options).find((candidate) =>
+          candidate.value === key || candidate.dataset.packageCode === key
+        );
+        if (option && !option.disabled) {
+          pkSelect.value = option.value;
+          pkSelect.dispatchEvent(new Event('change', { bubbles: true }));
         }
         openBookingModal(button);
       });
-    });
+    }
 
     // 2. Calculator & Validation Logic
     const pkSelect   = $('#pk');
@@ -2910,9 +2953,9 @@
           [ids.firstName, checks.firstName(person.firstName)],
           [ids.lastName, checks.lastName(person.lastName)],
           [ids.dob, person.dob && person.dob > window.SNE.helpers.todayIso() ? 'Date of birth cannot be in the future.' : ''],
-          [ids.idNumber, person.idNumber && !ID_RE.test(person.idNumber) ? 'Enter a valid ID or passport number.' : ''],
+          [ids.idNumber, person.idNumber && !window.SNE.helpers.isValidIdNumber(person.idNumber) ? 'Enter a valid ID or passport number.' : ''],
           [ids.emergencyName, person.emergencyName && !/^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ.'\- ]*$/.test(person.emergencyName) ? 'Use letters only for the emergency contact name.' : ''],
-          [ids.emergencyPhone, person.emergencyPhone && !PHONE_RE.test(person.emergencyPhone) ? 'Enter a valid emergency contact number.' : ''],
+          [ids.emergencyPhone, person.emergencyPhone && !window.SNE.helpers.isValidContactPhone(person.emergencyPhone) ? 'Enter a valid emergency contact number.' : ''],
           [ids.diet, person.diet.length > 200 ? 'Keep dietary notes under 200 characters.' : '']
         ];
         const failedCheck = checksForPerson.find(([, message]) => message);
@@ -2928,7 +2971,9 @@
     renderPassengerFields();
 
     function readState() {
-      const pkg        = PACKAGES[pkSelect.value];
+      const selectedPackageCode = pkSelect.selectedOptions[0]?.dataset.packageCode;
+      const pkg = window.SNE.livePackages?.find((item) => item.code === selectedPackageCode)
+        || PACKAGES[pkSelect.value];
       const depOption  = depSelect.selectedOptions[0];
       const dep        = {
         slotId: depOption?.dataset.slotId || '',
@@ -3078,7 +3123,7 @@
         field: '#pp',
         check: (value) => {
           if (!value) return 'Please enter your ID or passport number.';
-          return ID_RE.test(value)
+          return window.SNE.helpers.isValidIdNumber(value)
             ? ''
             : 'Use 4–30 letters or numbers (dashes allowed).';
         }
@@ -3245,35 +3290,131 @@
     Fontaine: 'FONT-05', Natlan: 'NATL-06', Snezhnaya: 'SNEZ-07'
   };
 
+  const FILTER_STYLES = ['Nature', 'Culinary', 'Culture', 'Adventure', 'Leisure', 'Winter'];
+
   function seatText(n) {
     return n + (n === 1 ? ' seat' : ' seats');
   }
 
-  function renderHomePackages(packages) {
-    const packageByCode = new Map(packages.map((pkg) => [pkg.code, pkg]));
-    $$('.pkg').forEach((card) => {
-      const code = NATION_TO_CODE[card.dataset.nation];
-      const pkg = packageByCode.get(code);
-      if (!pkg) return;
+  function budgetBand(price) {
+    return price < 15000 ? 'low' : (price <= 20000 ? 'mid' : 'high');
+  }
 
+  function packageDescription(pkg) {
+    const description = String(pkg.description || '');
+    if (description.startsWith('Tour package:')) return 'Tour package: ' + pkg.name;
+    return description.replace(/\b\d+D\d+N\b/g, pkg.dur);
+  }
+
+  function createHomeCard(pkg) {
+    const savedId = 's-package-' + pkg.code.toLowerCase().replace(/[^a-z0-9_-]/g, '-');
+    const style = FILTER_STYLES.includes(pkg.style) ? pkg.style : 'Adventure';
+    const picture = el('div', { class: 'pic' }, [
+      el('span', { text: pkg.nation }),
+      el('input', { type: 'checkbox', id: savedId, class: 'toggle' }),
+      el('label', {
+        class: 'save',
+        for: savedId,
+        'aria-label': 'Save ' + pkg.nation + ' package',
+        text: '♥'
+      })
+    ]);
+    const tags = el('div', { class: 'tags' }, [
+      el('span', { class: 'tag', text: pkg.dur }),
+      el('span', { class: 'tag', text: style }),
+      el('span', { class: 'tag', text: pkg.code }),
+      el('span', { class: 'tag', text: 'Availability loading' })
+    ]);
+    const price = el('div', { class: 'price' }, [
+      document.createTextNode(fmtPeso(pkg.base) + ' '),
+      el('small', { text: 'per person' })
+    ]);
+    const book = el('button', {
+      type: 'button',
+      class: 'btn sm alt book-now',
+      'data-book-package': pkg.code,
+      text: 'Book'
+    });
+    const body = el('div', { class: 'body' }, [
+      el('h3', { text: pkg.name }),
+      tags,
+      el('p', { text: packageDescription(pkg) || 'Explore this expedition and check live departure availability.' }),
+      el('div', { class: 'buy' }, [
+        price,
+        el('a', { href: 'index.html#inquiry', class: 'btn sm', text: 'Ask about details' }),
+        book
+      ])
+    ]);
+    const card = el('article', {
+      class: 'pkg',
+      'data-package-code': pkg.code,
+      'data-nation': pkg.nation,
+      'data-bud': budgetBand(Number(pkg.base)),
+      'data-dur': pkg.dur,
+      'data-style': style,
+      'data-active': String(Boolean(pkg.active))
+    }, [picture, body]);
+    window.SNE.restoreSavedPackage?.(card);
+    return card;
+  }
+
+  function renderHomePackages(packages) {
+    window.SNE.livePackages = packages;
+    const packageByCode = new Map(packages.map((pkg) => [pkg.code, pkg]));
+    const cardsByCode = new Map();
+    const list = $('#pkgListWrap');
+    $$('.pkg').forEach((card) => {
+      const code = card.dataset.packageCode || NATION_TO_CODE[card.dataset.nation];
+      if (code) {
+        card.dataset.packageCode = code;
+        cardsByCode.set(code, card);
+      }
+    });
+
+    packages.forEach((pkg) => {
+      let card = cardsByCode.get(pkg.code);
+      if (!card && pkg.active && list) {
+        card = createHomeCard(pkg);
+        cardsByCode.set(pkg.code, card);
+      }
+      if (!card) return;
       const base = Number(pkg.base != null ? pkg.base : pkg.base_price);
       const body = $('.body', card);
       const tags = $$('.tag', card);
       card.dataset.active = String(Boolean(pkg.active));
       card.dataset.nation = pkg.nation;
       card.dataset.dur = pkg.dur;
-      card.dataset.bud = base < 15000 ? 'low' : (base <= 20000 ? 'mid' : 'high');
+      card.dataset.bud = budgetBand(base);
+      card.hidden = !pkg.active;
       if (tags[0]) tags[0].textContent = pkg.dur;
       if (tags[2]) tags[2].textContent = pkg.code;
       const heading = $('h3', body);
       if (heading) heading.textContent = pkg.name;
       const description = $('p:not(.seats-badge)', body);
-      if (description && pkg.description) description.textContent = pkg.description;
+      if (description && pkg.description) description.textContent = packageDescription(pkg);
+      const imageLabel = $('.pic > span', card);
+      if (imageLabel) imageLabel.textContent = pkg.nation;
+      const bookingButton = $('.book-now', card);
+      if (bookingButton) bookingButton.dataset.bookPackage = pkg.code;
       const price = $('.price', body);
       if (price && Number.isFinite(base)) {
         price.replaceChildren(document.createTextNode(fmtPeso(base) + ' '), el('small', { text: 'per person' }));
       }
+      if (list) list.append(card);
     });
+    $$('.pkg').forEach((card) => {
+      if (!packageByCode.has(card.dataset.packageCode)) {
+        card.dataset.active = 'false';
+        card.hidden = true;
+      }
+    });
+    const count = packages.filter((pkg) => pkg.active).length;
+    const collapseButton = $('#toggleAllPkgs');
+    if (collapseButton?.getAttribute('aria-expanded') === 'false') {
+      collapseButton.textContent = `Show all ${count} packages`;
+    } else if (collapseButton) {
+      collapseButton.textContent = 'Collapse list';
+    }
   }
 
   /* Maps a slot to a short status used in labels and badges. */
@@ -3289,7 +3430,7 @@
   /* ---------- Homepage: package cards ---------- */
   function renderHomeCards(slots) {
     $$('.pkg').forEach((card) => {
-      const code = NATION_TO_CODE[card.dataset.nation];
+      const code = card.dataset.packageCode || NATION_TO_CODE[card.dataset.nation];
       const body = $('.body', card) || card;
       let badge = $('.seats-badge', card);
       if (!badge) {
@@ -3324,6 +3465,62 @@
     const dep = document.getElementById('dep');
     if (!pk || !dep) return;
 
+    const packages = window.SNE.livePackages || [];
+    const packageByCode = new Map(packages.map((pkg) => [pkg.code, pkg]));
+    const originalCode = $('.region-hero .tags .tag:nth-child(3)')?.textContent.trim();
+    const pagePackage = packageByCode.get(originalCode);
+    if (pagePackage) {
+      const hero = $('.region-hero');
+      const tags = $$('.region-hero .tags .tag');
+      const base = Number(pagePackage.base);
+      const eyebrow = $('.region-hero .eyebrow');
+      const heading = $('.region-hero h1');
+      const heroPrice = $('.region-hero .price');
+      if (eyebrow) eyebrow.textContent = pagePackage.nation + ' · ' + pagePackage.code;
+      if (heading) heading.textContent = pagePackage.name;
+      if (tags[0]) tags[0].textContent = pagePackage.dur;
+      if (tags[2]) tags[2].textContent = pagePackage.code;
+      if (heroPrice) {
+        heroPrice.replaceChildren(document.createTextNode(fmtPeso(base) + ' '), el('small', { text: 'per person' }));
+      }
+      const launchCard = $('.book-launcher-card');
+      if (launchCard) {
+        const launchHeading = $('h2', launchCard);
+        const launchPrice = $('.launcher-price-box .price', launchCard);
+        if (launchHeading) launchHeading.textContent = 'Ready for ' + pagePackage.nation + '?';
+        if (launchPrice) {
+          launchPrice.replaceChildren(document.createTextNode(fmtPeso(base) + ' '), el('small', { text: '/ person' }));
+        }
+      }
+      const checklistTitle = $('.region-filler-card h3');
+      if (checklistTitle) checklistTitle.textContent = pagePackage.nation + ' Packing Checklist';
+      if (hero) hero.dataset.packageCode = pagePackage.code;
+    }
+
+    const currentValue = pk.value;
+    Array.from(pk.options).forEach((option) => {
+      const code = option.dataset.packageCode || PK_TO_CODE[option.value] || option.value;
+      const pkg = packageByCode.get(code);
+      if (!pkg) {
+        if (PK_TO_CODE[option.value] || option.dataset.packageCode) option.disabled = true;
+        return;
+      }
+      option.dataset.packageCode = pkg.code;
+      option.disabled = !pkg.active;
+      option.textContent = `${pkg.nation} – ${pkg.name} (${fmtPeso(pkg.base)})`;
+    });
+    packages.filter((pkg) => pkg.active).forEach((pkg) => {
+      let option = Array.from(pk.options).find((candidate) => candidate.dataset.packageCode === pkg.code);
+      if (!option) {
+        option = new Option('', pkg.code);
+        option.dataset.packageCode = pkg.code;
+        pk.add(option);
+      }
+      option.disabled = false;
+      option.textContent = `${pkg.nation} – ${pkg.name} (${fmtPeso(pkg.base)})`;
+    });
+    if (Array.from(pk.options).some((option) => option.value === currentValue)) pk.value = currentValue;
+
     let note = $('.sne-live-note', dep.parentElement);
     if (!note) {
       note = el('p', { class: 'sne-live-note', role: 'status' });
@@ -3331,7 +3528,7 @@
     }
 
     function refresh() {
-      const code = PK_TO_CODE[pk.value];
+      const code = pk.selectedOptions[0]?.dataset.packageCode || PK_TO_CODE[pk.value] || pk.value;
       const currentId = dep.value;
       const departures = slots
         .filter((slot) => slot.packageCode === code)
@@ -3359,6 +3556,12 @@
       const preferred = options.find((option) => option.value === currentId && !option.disabled);
       const firstOpen = options.find((option) => !option.disabled && option.value);
       if (preferred || firstOpen) (preferred || firstOpen).selected = true;
+      const selectedPackage = packageByCode.get(code);
+      const slotsTag = $('.region-hero .tags .tag:nth-child(4)');
+      if (slotsTag && selectedPackage) {
+        const nextOpen = departures.find((slot) => slot.bookable && slot.remaining > 0);
+        slotsTag.textContent = nextOpen ? `${nextOpen.remaining} slots left` : 'No open slots';
+      }
 
       const table = document.querySelector('.region-hero')
         && Array.from(document.querySelectorAll('main table')).find((candidate) => /Season/i.test(candidate.textContent));
@@ -3396,6 +3599,7 @@
 
   /* ---------- Loader ---------- */
   let latestSlots = null;
+  let latestPackages = null;
 
   function applyAll() {
     if (!latestSlots) return;
@@ -3410,8 +3614,9 @@
         SNE.api.packages()
       ]);
       latestSlots = results[0];
+      latestPackages = results[1];
       SNE.liveSlots = latestSlots;
-      renderHomePackages(results[1]);
+      renderHomePackages(latestPackages);
       applyAll();
       if (SNE.applyPackageFilters) SNE.applyPackageFilters();
     } catch (err) {
@@ -3642,6 +3847,7 @@
       SNE.go('');
     } catch (err) {
       showFormAlert(loginAlert, [errorMessage(err)]);
+    } finally {
       setBusy(loginSubmit, false);
     }
   });
@@ -3676,6 +3882,7 @@
       const mapped = err && err.field && SERVER_FIELD_MAP[err.field];
       if (mapped) setFieldError(document.getElementById(mapped), err.message);
       showFormAlert(registerAlert, [errorMessage(err)]);
+    } finally {
       setBusy(registerSubmit, false);
     }
   });
@@ -4332,6 +4539,7 @@
       SNE.go('dashboard');
     } catch (err) {
       showFormAlert(alertBox, [errorMessage(err)]);
+    } finally {
       setBusy(submit, false);
     }
   });
@@ -5090,9 +5298,13 @@
     });
 
     $('#refreshBtn').addEventListener('click', async (event) => {
-      setBusy(event.currentTarget, true, 'Refreshing…');
-      await refreshAll();
-      setBusy(event.currentTarget, false);
+      const button = event.currentTarget;
+      setBusy(button, true, 'Refreshing…');
+      try {
+        await refreshAll();
+      } finally {
+        setBusy(button, false);
+      }
     });
   }
 

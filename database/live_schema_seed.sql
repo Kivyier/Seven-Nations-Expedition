@@ -218,6 +218,10 @@ CREATE TABLE `departure_schedules` (
 LOCK TABLES `departure_schedules` WRITE;
 /*!40000 ALTER TABLE `departure_schedules` DISABLE KEYS */;
 INSERT INTO `departure_schedules` VALUES (1,7,'2027-11-07','2027-11-11',12,0,0.00),(2,6,'2027-11-07','2027-11-10',12,0,0.00),(3,5,'2027-11-07','2027-11-11',12,0,0.00),(4,4,'2027-11-07','2027-11-09',12,0,0.00),(5,3,'2027-11-07','2027-11-10',12,0,0.00),(6,2,'2027-11-07','2027-11-10',12,0,0.00),(7,1,'2027-11-07','2027-11-09',11,0,0.00),(8,7,'2027-11-21','2027-11-25',5,0,0.00),(9,6,'2027-11-21','2027-11-24',5,0,0.00),(10,5,'2027-11-21','2027-11-25',5,0,0.00),(11,4,'2027-11-21','2027-11-23',5,0,0.00),(12,3,'2027-11-21','2027-11-24',5,0,0.00),(13,2,'2027-11-21','2027-11-24',5,0,0.00),(14,1,'2027-11-21','2027-11-23',5,0,0.00),(15,7,'2027-12-19','2027-12-23',2,1,0.00),(16,6,'2027-12-19','2027-12-22',2,1,0.00),(17,5,'2027-12-19','2027-12-23',2,1,0.00),(18,4,'2027-12-19','2027-12-21',2,1,0.00),(19,3,'2027-12-19','2027-12-22',2,1,0.00),(20,2,'2027-12-19','2027-12-22',2,1,0.00),(21,1,'2027-12-19','2027-12-21',2,1,0.00);
+UPDATE `departure_schedules` SET `surcharge_pct` = 25.00 WHERE `schedule_id` IN (15, 17, 18, 19);
+UPDATE `departure_schedules` SET `surcharge_pct` = 24.85 WHERE `schedule_id` = 16;
+UPDATE `departure_schedules` SET `surcharge_pct` = 25.33 WHERE `schedule_id` = 20;
+UPDATE `departure_schedules` SET `surcharge_pct` = 24.80 WHERE `schedule_id` = 21;
 /*!40000 ALTER TABLE `departure_schedules` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -418,7 +422,7 @@ CREATE TABLE `tour_packages` (
 
 LOCK TABLES `tour_packages` WRITE;
 /*!40000 ALTER TABLE `tour_packages` DISABLE KEYS */;
-INSERT INTO `tour_packages` VALUES (1,1,'mond','MOND-01','The City of Freedom Expedition',3,12500.00,15600.00,'Culture & Exploration',20,'Guided 3D2N expedition through Mondstadt.',1),(2,2,'liyue','LIYU-02','The Harbor of Stone and Commerce',4,15000.00,18800.00,'Culture & Cuisine',20,'Guided 4D3N expedition through Liyue.',1),(3,3,'inazuma','INAZ-03','The Realm of Eternal Thunder',4,18000.00,22500.00,'Culture & Islands',20,'Guided 4D3N expedition through Inazuma.',1),(4,4,'sumeru','SUME-04','The City of Wisdom & Rainforest Retreat',3,14000.00,17500.00,'Rainforest & Discovery',20,'Guided 3D3N expedition through Sumeru.',1),(5,5,'fontaine','FONT-05','The Capital of Justice, Steam, and Aquanics',5,20000.00,25000.00,'Culture & Architecture',20,'Guided 5D4N expedition through Fontaine.',1),(6,6,'natlan','NATL-06','The Land of Ash, Hot Springs, and Valor',4,16500.00,20600.00,'Adventure & Hot Springs',20,'Guided 4D3N expedition through Natlan.',1),(7,7,'snezhnaya','SNEZ-07','The Eternal White Tundra',5,22000.00,27500.00,'Winter & Exploration',20,'Guided 5D4N expedition through Snezhnaya.',1);
+INSERT INTO `tour_packages` VALUES (1,1,'mond','MOND-01','The City of Freedom Expedition',3,12500.00,15600.00,'Culture & Exploration',20,'Guided 3D2N expedition through Mondstadt.',1),(2,2,'liyue','LIYU-02','The Harbor of Stone and Commerce',4,15000.00,18800.00,'Culture & Cuisine',20,'Guided 4D3N expedition through Liyue.',1),(3,3,'inazuma','INAZ-03','The Realm of Eternal Thunder',4,18000.00,22500.00,'Culture & Islands',20,'Guided 4D3N expedition through Inazuma.',1),(4,4,'sumeru','SUME-04','The City of Wisdom & Rainforest Retreat',3,14000.00,17500.00,'Rainforest & Discovery',20,'Guided 3D2N expedition through Sumeru.',1),(5,5,'fontaine','FONT-05','The Capital of Justice, Steam, and Aquanics',5,20000.00,25000.00,'Culture & Architecture',20,'Guided 5D4N expedition through Fontaine.',1),(6,6,'natlan','NATL-06','The Land of Ash, Hot Springs, and Valor',4,16500.00,20600.00,'Adventure & Hot Springs',20,'Guided 4D3N expedition through Natlan.',1),(7,7,'snezhnaya','SNEZ-07','The Eternal White Tundra',5,22000.00,27500.00,'Winter & Exploration',20,'Guided 5D4N expedition through Snezhnaya.',1);
 /*!40000 ALTER TABLE `tour_packages` ENABLE KEYS */;
 UNLOCK TABLES;
 
