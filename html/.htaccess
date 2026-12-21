@@ -1,0 +1,6 @@
+Options -Indexes
+RewriteEngine On
+DirectoryIndex index.html
+
+RewriteRule ^customer$ index.html [L]
+RewriteRule ^director$ index.html?portal=director [L]

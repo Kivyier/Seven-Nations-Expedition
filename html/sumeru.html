@@ -46,7 +46,7 @@
     <a class="back" href="index.html#packages">← All packages</a>
     <p class="eyebrow">Sumeru · SUME-04</p>
     <h1>The City of Wisdom &amp; Rainforest Retreat</h1>
-    <div class="tags"><span class="tag">3D3N</span><span class="tag">Adventure</span><span class="tag">SUME-04</span><span class="tag">15 slots left</span></div>
+    <div class="tags"><span class="tag">3D2N</span><span class="tag">Adventure</span><span class="tag">SUME-04</span><span class="tag">15 slots left</span></div>
     <p class="lead">A dual-environment journey from the majestic halls of learning to the dense, mystical canopies of the rainforest.</p>
     <div class="hero-row">
       <div class="price">₱14,000 <small>per person</small></div>
@@ -97,7 +97,7 @@
       <details><summary>Day 2: Gandharva Ville</summary><p>Guided visit to Gandharva Ville with lunch.</p></details>
       <details><summary>Day 3: Caravan Ribat and departure</summary><p>Visit Caravan Ribat, then airport drop-off.</p></details>
       <div class="inc">
-        <div class="card"><h3>Included</h3><ul class="list yes"><li>3 nights hotel with breakfast</li><li>Guided tours to all featured stops</li><li>Airport transfers</li></ul></div>
+        <div class="card"><h3>Included</h3><ul class="list yes"><li>2 nights hotel with breakfast</li><li>Guided tours to all featured stops</li><li>Airport transfers</li></ul></div>
         <div class="card"><h3>Not included</h3><ul class="list no"><li>Airfare</li><li>Environmental fees</li><li>Personal expenses</li></ul></div>
       </div>
       <h4>Departures</h4>
@@ -142,17 +142,9 @@
         <div class="row tot"><span>Total</span><span>₱34,375</span></div>
       </div>
 
-      <h3 class="mt">Guest details</h3>
-      <div class="f2">
-        <div class="sne-two-col"><div><label for="gnFirst">First name (as on ID)</label><input id="gnFirst" autocomplete="given-name"></div><div><label for="gnLast">Last name</label><input id="gnLast" autocomplete="family-name"></div></div>
-        <div><label for="pp">ID or passport number</label><input id="pp"></div>
-      </div>
-      <div class="f2">
-        <div><label for="ec">Emergency contact name</label><input id="ec"></div>
-        <div><label for="ep">Emergency contact number</label><input id="ep" type="tel" inputmode="tel"></div>
-      </div>
-      <label for="diet">Dietary restrictions</label>
-      <textarea id="diet" rows="2"></textarea>
+      <h3 class="mt">Traveler details</h3>
+      <p class="notice sm">Enter a name for every traveler. Date of birth and other details can be added when available. The lead traveler must provide an ID/passport and emergency contact.</p>
+      <div id="passengerInputs" class="sne-passenger-entries"></div>
 
       <h3 class="mt">Payment</h3>
       <div class="pay">
@@ -164,13 +156,10 @@
         <label><input type="radio" name="m" value="gcash" checked> GCash</label>
         <label><input type="radio" name="m" value="maya"> Maya</label>
         <label><input type="radio" name="m" value="card"> Card</label>
-        <label><input type="radio" name="m" value="proof"> Upload proof</label>
+        <label><input type="radio" name="m" value="bank_transfer"> Bank transfer</label>
       </div>
-      <label for="proof">Proof of payment (if paying manually)</label>
-      <input id="proof" type="file" accept="image/*,.pdf">
-
-      <button class="btn block mt" type="submit">Reserve and pay</button>
-      <p class="notice sm">Prototype: this form does not save reservations.</p>
+      <p class="notice sm">Creating a booking reserves seats and creates an invoice. Payment is not processed online; the agency verifies payment after follow-up.</p>
+      <button class="btn block mt" type="submit">Create booking</button>
     </form>
   </aside>
 </div></section>

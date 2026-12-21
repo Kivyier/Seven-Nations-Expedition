@@ -6,7 +6,13 @@
   <meta name="theme-color" content="#083b47">
   <title>Seven Nations Expedition – Book your next trip</title>
   <link rel="stylesheet" href="../css/style.css">
-  <script>window.SNE_API_BASE = '..';</script>
+  <script>
+    window.SNE_API_BASE = '..';
+    if (new URLSearchParams(window.location.search).get('portal') === 'director' ||
+        /\/director\/?$/.test(window.location.pathname)) {
+      document.documentElement.classList.add('director-entry');
+    }
+  </script>
   <script src="../js/main.js" defer></script>
 </head>
 <body>
@@ -28,12 +34,20 @@
         <span class="sr-only">Toggle menu</span>
       </label>
       <nav id="nav" aria-label="Main">
-        <a href="#about">About</a>
-        <a href="#director">Director</a>
-        <a href="#packages">Packages &amp; Bookings</a>
-        <a href="#faq">FAQ and inquiry</a>
-              <a href="#account">Log in</a>
-        <a href="#director-login">Staff</a>
+        <a href="#about" data-public-nav>About</a>
+        <a href="#director" data-public-nav>Director</a>
+        <a href="#packages" data-public-nav>Packages &amp; Bookings</a>
+        <a href="#faq" data-public-nav>FAQ and inquiry</a>
+        <a href="#booking-lookup" id="bookingLookupNav" data-public-nav>Find a booking</a>
+        <a href="#dashboard" data-director-nav hidden>Dashboard overview</a>
+        <a href="#dashboard" data-dashboard-target="dash-bookings" data-director-nav hidden>Bookings</a>
+        <a href="#dashboard" data-dashboard-target="dash-packages" data-director-nav hidden>Packages</a>
+        <a href="#dashboard" data-dashboard-target="dash-inventory" data-director-nav hidden>Inventory</a>
+        <a href="#dashboard" data-dashboard-target="dash-inquiries" data-director-nav hidden>Inquiries</a>
+        <a href="#dashboard" data-dashboard-target="dash-passengers" data-director-nav hidden>Passengers</a>
+        <a href="#my-bookings" id="myBookingsNav" hidden>My bookings</a>
+        <a href="#logout" id="headerLogout" hidden>Log out</a>
+        <a href="#account" id="accountNav">Log in</a>
       </nav>
     </div>
   </header>
@@ -283,6 +297,7 @@
                 <div class="buy">
                   <div class="price">₱12,500 <small>per person</small></div>
                   <a class="btn sm" href="mondstadt.html">View details</a>
+                  <button type="button" class="btn sm alt book-now" data-book-package="mond">Book</button>
                 </div>
               </div>
             </article>
@@ -305,6 +320,7 @@
                 <div class="buy">
                   <div class="price">₱15,000 <small>per person</small></div>
                   <a class="btn sm" href="liyue.html">View details</a>
+                  <button type="button" class="btn sm alt book-now" data-book-package="liyue">Book</button>
                 </div>
               </div>
             </article>
@@ -327,11 +343,12 @@
                 <div class="buy">
                   <div class="price">₱18,000 <small>per person</small></div>
                   <a class="btn sm" href="inazuma.html">View details</a>
+                  <button type="button" class="btn sm alt book-now" data-book-package="inazuma">Book</button>
                 </div>
               </div>
             </article>
 
-            <article class="pkg" data-nation="Sumeru" data-bud="low" data-dur="3D3N" data-style="Adventure">
+            <article class="pkg" data-nation="Sumeru" data-bud="low" data-dur="3D2N" data-style="Adventure">
               <div class="pic d4">
                 <span>Sumeru</span>
                 <input type="checkbox" id="s-sumeru" class="toggle">
@@ -340,7 +357,7 @@
               <div class="body">
                 <h3>The City of Wisdom &amp; Rainforest Retreat</h3>
                 <div class="tags">
-                  <span class="tag">3D3N</span>
+                  <span class="tag">3D2N</span>
                   <span class="tag">Adventure</span>
                   <span class="tag">SUME-04</span>
                   <span class="tag">15 slots left</span>
@@ -349,6 +366,7 @@
                 <div class="buy">
                   <div class="price">₱14,000 <small>per person</small></div>
                   <a class="btn sm" href="sumeru.html">View details</a>
+                  <button type="button" class="btn sm alt book-now" data-book-package="sumeru">Book</button>
                 </div>
               </div>
             </article>
@@ -371,6 +389,7 @@
                 <div class="buy">
                   <div class="price">₱20,000 <small>per person</small></div>
                   <a class="btn sm" href="fontaine.html">View details</a>
+                  <button type="button" class="btn sm alt book-now" data-book-package="fontaine">Book</button>
                 </div>
               </div>
             </article>
@@ -393,6 +412,7 @@
                 <div class="buy">
                   <div class="price">₱16,500 <small>per person</small></div>
                   <a class="btn sm" href="natlan.html">View details</a>
+                  <button type="button" class="btn sm alt book-now" data-book-package="natlan">Book</button>
                 </div>
               </div>
             </article>
@@ -415,6 +435,7 @@
                 <div class="buy">
                   <div class="price">₱22,000 <small>per person</small></div>
                   <a class="btn sm" href="snezhnaya.html">View details</a>
+                  <button type="button" class="btn sm alt book-now" data-book-package="snezhnaya">Book</button>
                 </div>
               </div>
             </article>
@@ -429,7 +450,7 @@
               <a href="mondstadt.html" class="pkg-mini-item"><strong>Mondstadt</strong><span>3D2N · ₱12,500</span></a>
               <a href="liyue.html" class="pkg-mini-item"><strong>Liyue</strong><span>4D3N · ₱15,000</span></a>
               <a href="inazuma.html" class="pkg-mini-item"><strong>Inazuma</strong><span>4D3N · ₱18,000</span></a>
-              <a href="sumeru.html" class="pkg-mini-item"><strong>Sumeru</strong><span>3D3N · ₱14,000</span></a>
+              <a href="sumeru.html" class="pkg-mini-item"><strong>Sumeru</strong><span>3D2N · ₱14,000</span></a>
               <a href="fontaine.html" class="pkg-mini-item"><strong>Fontaine</strong><span>5D4N · ₱20,000</span></a>
               <a href="natlan.html" class="pkg-mini-item"><strong>Natlan</strong><span>4D3N · ₱16,500</span></a>
               <a href="snezhnaya.html" class="pkg-mini-item"><strong>Snezhnaya</strong><span>5D4N · ₱22,000</span></a>
@@ -448,42 +469,38 @@
         <!-- RIGHT: My Bookings -->
         <aside id="bookings" class="workspace-side" aria-label="My bookings">
           <h2>My bookings</h2>
-          <p class="lead">Your active reservations, balances, and travel documents.</p>
-          <div class="scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Ref / Trip</th>
-                  <th>Date</th>
-                  <th>Balance</th>
-                  <th>Status</th>
-                  <th>Documents</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td><b>BT-2041</b><br><small>Mondstadt (MOND-01)</small></td>
-                  <td>Nov 7, 2026</td>
-                  <td>₱29,375</td>
-                  <td><span class="st wait">Pending payment</span></td>
-                  <td>Voucher available after payment</td>
-                </tr>
-                <tr>
-                  <td><b>BT-1987</b><br><small>Liyue (LIYU-02)</small></td>
-                  <td>Oct 3, 2026</td>
-                  <td>₱0</td>
-                  <td><span class="st ok">Confirmed</span></td>
-                  <td><button type="button" class="btn sm" data-doc="voucher" data-ref="BT-1987">Download voucher (PDF)</button></td>
-                </tr>
-                <tr>
-                  <td><b>BT-1610</b><br><small>Sumeru (SUME-04)</small></td>
-                  <td>Mar 12, 2026</td>
-                  <td>₱0</td>
-                  <td><span class="st done">Completed</span></td>
-                  <td><button type="button" class="btn sm alt" data-doc="itinerary" data-ref="BT-1610">Itinerary (PDF)</button></td>
-                </tr>
-              </tbody>
-            </table>
+          <p class="lead" id="homeBookingsIntro">Your reservations, invoice references, and balances in one place.</p>
+          <div id="homeBookingsGuest">
+            <p id="homeBookingsGuestMessage">Log in to see bookings linked to your traveler account.</p>
+            <a class="btn sm" href="#account">Log in or create an account</a>
+          </div>
+          <p class="notice sm" id="homeBookingsError" role="status" hidden></p>
+          <div id="homeBookingsData" hidden>
+            <p class="sne-hint" id="homeBookingCount"></p>
+            <div class="home-booking-empty" id="homeBookingEmpty" hidden>
+              <p>You do not have any bookings yet.</p>
+              <a class="btn sm" href="#packages">Browse packages</a>
+            </div>
+            <article class="home-booking-card" id="homeBookingCard" hidden>
+              <div class="home-booking-head">
+                <div>
+                  <h3 id="homeBookingPackage"></h3>
+                  <p class="sne-muted sm" id="homeBookingMeta"></p>
+                </div>
+                <div class="sne-badges" id="homeBookingBadges"></div>
+              </div>
+              <p class="home-booking-invoice">
+                <span class="sne-label">Invoice reference</span>
+                <strong id="homeBookingInvoice"></strong>
+              </p>
+              <dl class="home-booking-facts">
+                <div><dt>Departure</dt><dd id="homeBookingDeparture"></dd></div>
+                <div><dt>Total</dt><dd id="homeBookingTotal"></dd></div>
+                <div><dt>Paid</dt><dd id="homeBookingPaid"></dd></div>
+                <div><dt>Balance</dt><dd id="homeBookingBalance"></dd></div>
+              </dl>
+              <a class="btn sm alt" href="#my-bookings">View booking details</a>
+            </article>
           </div>
         </aside>
 
@@ -525,7 +542,7 @@
             </details>
             <details>
               <summary>How do I book a package?<span class="faqicon"></span></summary>
-              <p>Use the booking form on the package's details page, or send a travel inquiry and the agency will follow up.</p>
+              <p>Choose Book on a package card to reserve from a modal, or open View details for the full itinerary and book there. Sign in with a traveler account to submit the reservation.</p>
             </details>
             <details>
               <summary>Can I change the featured stops or the schedule?<span class="faqicon"></span></summary>
@@ -541,7 +558,7 @@
         <form class="card inquiry" id="inquiry" action="#inquiry" aria-labelledby="inqh">
           <h2 id="inqh">Send a travel inquiry</h2>
           <p>Tell us where you would like to go and what you want to know. The agency will follow up with the details for your chosen package.</p>
-          <p class="notice"><b>Prototype notice:</b> this form is a design mockup. It does not send or save anything yet.</p>
+          <p class="notice">Send your question to the expedition office. Your inquiry will be saved for staff follow-up.</p>
 
           <div class="sne-two-col"><div><label for="inFirst">First name</label><input id="inFirst" autocomplete="given-name" placeholder="Your first name" required></div><div><label for="inLast">Last name</label><input id="inLast" autocomplete="family-name" placeholder="Your last name" required></div></div>
 
@@ -564,7 +581,7 @@
           <textarea id="imsg" rows="4" placeholder="Number of travelers, preferred dates, or any questions" required></textarea>
 
           <button class="btn block" type="submit">Send inquiry</button>
-          <p class="notice sm" id="inqMsg" role="status" aria-live="polite">Not implemented yet. This form does not send inquiries in the prototype.</p>
+          <p class="notice sm" id="inqMsg" role="status" aria-live="polite"></p>
         </form>
 
       </div>
@@ -640,6 +657,9 @@
             <button type="submit" class="btn block" id="registerSubmit">Create account</button>
           </form>
         </div>
+        <p class="sne-form-foot sne-auth-browse">
+          Want to explore first? <a href="#packages">Browse packages as a guest</a>
+        </p>
       </div>
     </section>
     </section>
@@ -654,7 +674,6 @@
       </div>
       <div class="sne-page-actions">
         <a class="btn alt" href="#packages">Book another trip</a>
-        <button type="button" class="linkbtn" id="bookingsLogout">Log out</button>
       </div>
     </div>
 
@@ -713,7 +732,11 @@
             </div>
           </div>
 
-          <h3 class="sne-subhead">Passenger records</h3>
+          <div class="sne-subhead-row">
+            <h3 class="sne-subhead">Passenger manifest</h3>
+            <button type="button" class="btn alt sm" id="exportManifestBtn" disabled>Download manifest CSV</button>
+          </div>
+          <p class="sne-hint" id="manifestStatus" role="status"></p>
           <div class="sne-table-wrap">
             <table class="sne-table" aria-describedby="paxNote">
               <caption class="sr-only">Passenger records for this booking</caption>
@@ -723,7 +746,9 @@
                   <th scope="col">Type</th>
                   <th scope="col">Date of birth</th>
                   <th scope="col">ID / passport</th>
+                  <th scope="col">Dietary needs</th>
                   <th scope="col">Emergency contact</th>
+                  <th scope="col">Verification</th>
                   <th scope="col"><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
@@ -734,6 +759,108 @@
         </div>
       </section>
     </div>
+    </section>
+
+    <!-- ===== Public booking lookup ===== -->
+    <section class="portal-view wrap sne-main" id="view-booking-lookup" data-route="booking-lookup" hidden>
+      <div class="sne-page-head">
+        <div>
+          <p class="eyebrow">Reservation help</p>
+          <h1>Find your booking</h1>
+          <p class="lead">Look up booking status and deadlines without signing in. For your privacy, the reference and booking email must match.</p>
+        </div>
+      </div>
+      <div class="card sne-lookup-card">
+        <form id="bookingLookupForm" class="sne-form" novalidate>
+          <div class="form-alert" id="bookingLookupAlert" tabindex="-1" role="alert" hidden></div>
+          <div>
+            <label for="lookupReference">Booking or invoice reference</label>
+            <input id="lookupReference" autocomplete="off" maxlength="30" placeholder="Enter your booking reference" required>
+          </div>
+          <div>
+            <label for="lookupEmail">Email used for the booking</label>
+            <input id="lookupEmail" type="email" autocomplete="email" placeholder="you@example.com" required>
+          </div>
+          <button type="submit" class="btn block" id="lookupSubmit">Find booking</button>
+        </form>
+        <section id="bookingLookupResult" class="sne-lookup-result" aria-live="polite" hidden>
+          <div class="sne-detail-head">
+            <div>
+              <p class="eyebrow">Reservation</p>
+              <h2 id="lookupPackage"></h2>
+              <p class="sne-muted" id="lookupTrip"></p>
+            </div>
+            <div class="sne-badges" id="lookupBadges"></div>
+          </div>
+          <p class="sne-invoice">
+            <span><span class="sne-label">Reference</span><strong class="sne-invoice-ref" id="lookupInvoice"></strong></span>
+          </p>
+          <dl class="sne-facts">
+            <div><dt>Total</dt><dd id="lookupTotal"></dd></div>
+            <div><dt>Paid</dt><dd id="lookupPaid"></dd></div>
+            <div><dt>Balance</dt><dd id="lookupBalance"></dd></div>
+            <div><dt>Balance deadline</dt><dd id="lookupDeadline"></dd></div>
+          </dl>
+          <p class="sne-hint">For passenger details or changes, sign in to your traveler account.</p>
+        </section>
+      </div>
+    </section>
+
+    <!-- ===== Customer profile ===== -->
+    <section class="portal-view wrap sne-main" id="view-profile" data-route="profile" hidden>
+      <div class="sne-page-head">
+        <div>
+          <p class="eyebrow">Traveler account</p>
+          <h1>Your profile</h1>
+          <p class="lead">Keep your contact details current and manage your sign-in password.</p>
+        </div>
+        <a class="btn alt" href="#my-bookings">My bookings</a>
+      </div>
+      <div class="sne-profile-grid">
+        <section class="card sne-profile-card" aria-labelledby="profileDetailsTitle">
+          <h2 id="profileDetailsTitle">Profile details</h2>
+          <form id="profileForm" class="sne-form" novalidate>
+            <div class="form-alert" id="profileAlert" tabindex="-1" role="alert" hidden></div>
+            <div>
+              <label for="profileName">Full name</label>
+              <input id="profileName" autocomplete="name" maxlength="100" required>
+            </div>
+            <div>
+              <label for="profileEmail">Email address</label>
+              <input id="profileEmail" type="email" autocomplete="email" maxlength="100" required>
+            </div>
+            <div>
+              <label for="profilePhone">Mobile number <span class="sne-optional">(optional)</span></label>
+              <input id="profilePhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0917 123 4567">
+            </div>
+            <div>
+              <label for="profileCurrentPassword">Current password to save changes</label>
+              <input id="profileCurrentPassword" type="password" autocomplete="current-password" required>
+            </div>
+            <button type="submit" class="btn" id="profileSave">Save profile</button>
+          </form>
+        </section>
+        <section class="card sne-profile-card" aria-labelledby="changePasswordTitle">
+          <h2 id="changePasswordTitle">Change password</h2>
+          <form id="passwordForm" class="sne-form" novalidate>
+            <div class="form-alert" id="passwordAlert" tabindex="-1" role="alert" hidden></div>
+            <div>
+              <label for="passwordCurrent">Current password</label>
+              <input id="passwordCurrent" type="password" autocomplete="current-password" required>
+            </div>
+            <div>
+              <label for="passwordNew">New password</label>
+              <input id="passwordNew" type="password" autocomplete="new-password" aria-describedby="profilePasswordHint" required>
+              <p class="sne-hint" id="profilePasswordHint">At least 8 characters, with a letter and a number.</p>
+            </div>
+            <div>
+              <label for="passwordConfirm">Confirm new password</label>
+              <input id="passwordConfirm" type="password" autocomplete="new-password" required>
+            </div>
+            <button type="submit" class="btn" id="passwordSave">Update password</button>
+          </form>
+        </section>
+      </div>
     </section>
 
     <!-- ===== Portal view: director-login ===== -->
@@ -753,7 +880,7 @@
           <div class="form-alert" id="directorAlert" tabindex="-1" role="alert" hidden></div>
           <div>
             <label for="dirEmail">Staff email</label>
-            <input id="dirEmail" type="email" autocomplete="username" placeholder="director@sevennations.test" required>
+            <input id="dirEmail" type="email" autocomplete="username" placeholder="director@sevennations.local" required>
           </div>
           <div>
             <label for="dirPassword">Password</label>
@@ -767,13 +894,6 @@
 
     <!-- ===== Portal view: dashboard ===== -->
     <section class="portal-view wrap sne-main sne-dash" id="view-dashboard" data-route="dashboard" hidden>
-      <nav class="sne-subnav" aria-label="Dashboard sections">
-      <button type="button" class="sne-subnav-link" data-scroll="dash-bookings">Bookings</button>
-      <button type="button" class="sne-subnav-link" data-scroll="dash-packages">Packages</button>
-      <button type="button" class="sne-subnav-link" data-scroll="dash-inventory">Inventory</button>
-      <button type="button" class="sne-subnav-link" data-scroll="dash-passengers">Passengers</button>
-      <button type="button" class="linkbtn" id="dashLogout">Log out</button>
-    </nav>
     <div class="sne-page-head" id="dash-overview">
       <div>
         <p class="eyebrow">Operations</p>
@@ -844,6 +964,7 @@
               <th scope="col">Total / paid</th>
               <th scope="col">Booking status</th>
               <th scope="col">Payment</th>
+              <th scope="col">Manifest</th>
             </tr>
           </thead>
           <tbody id="bqRows"></tbody>
@@ -915,10 +1036,45 @@
       </div>
     </section>
 
+    <!-- Customer inquiries -->
+    <section class="card sne-panel" id="dash-inquiries" aria-labelledby="inquiriesTitle">
+      <div class="sne-panel-head">
+        <div>
+          <h2 id="inquiriesTitle">Customer inquiries</h2>
+          <p class="sne-hint">Questions submitted through the public inquiry form.</p>
+        </div>
+        <p class="sne-hint" id="inqCount" role="status"></p>
+      </div>
+      <div class="sne-toolbar" role="search">
+        <div class="sne-field sne-grow">
+          <label for="inqSearch">Search inquiries</label>
+          <input id="inqSearch" type="search" placeholder="Name, email, destination or message" autocomplete="off">
+        </div>
+      </div>
+      <div class="sne-table-wrap sne-scroll-y">
+        <table class="sne-table">
+          <caption class="sr-only">Customer inquiries submitted to the agency</caption>
+          <thead>
+            <tr>
+              <th scope="col">Submitted</th>
+              <th scope="col">Destination</th>
+              <th scope="col">Contact</th>
+              <th scope="col">Message</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+          <tbody id="inqRows"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- Passenger records -->
     <section class="card sne-panel" id="dash-passengers" aria-labelledby="passengersTitle">
       <div class="sne-panel-head">
-        <h2 id="passengersTitle">Passenger records</h2>
+        <div>
+          <h2 id="passengersTitle">Passenger records</h2>
+          <p class="sne-hint">Review each traveler’s ID and contact details, then mark verified or note corrections needed.</p>
+        </div>
         <p class="sne-hint" id="prCount" role="status"></p>
       </div>
       <div class="sne-toolbar" role="search">
@@ -939,6 +1095,7 @@
               <th scope="col">Date of birth</th>
               <th scope="col">ID / passport</th>
               <th scope="col">Emergency contact</th>
+              <th scope="col">Verification</th>
               <th scope="col"><span class="sr-only">Actions</span></th>
             </tr>
           </thead>
@@ -978,11 +1135,63 @@
   <!-- ======================================================= 8. MOBILE HELPERS -->
   <nav class="dock" aria-label="Quick actions">
     <a href="#packages">Packages</a>
-    <a href="#bookings">Bookings</a>
+    <a href="#my-bookings">Bookings</a>
     <a href="#faq">FAQ</a>
     <a href="#inquiry">Inquire</a>
   </nav>
   <a class="totop" href="#" aria-label="Back to top">↑</a>
+
+  <template id="bookingFormTemplate">
+    <form id="bookForm" action="#booking">
+      <label for="pk">Package</label>
+      <select id="pk">
+        <option value="mond">Mondstadt – The City of Freedom Expedition</option>
+        <option value="liyue">Liyue – The Harbor of Stone and Commerce</option>
+        <option value="inazuma">Inazuma – The Realm of Eternal Thunder</option>
+        <option value="sumeru">Sumeru – The City of Wisdom &amp; Rainforest Retreat</option>
+        <option value="fontaine">Fontaine – The Capital of Justice, Steam, and Aquanics</option>
+        <option value="natlan">Natlan – The Land of Ash, Hot Springs, and Valor</option>
+        <option value="snezhnaya">Snezhnaya – The Eternal White Tundra</option>
+      </select>
+
+      <div class="f2 mt">
+        <div><label for="dep">Departure date</label><select id="dep"><option value="" selected disabled>Loading live departures…</option></select></div>
+        <div><label for="tier">Package tier</label><select id="tier"><option value="0">Standard</option><option value="1800">Comfort (+₱1,800)</option><option value="3500">Premium (+₱3,500)</option></select></div>
+      </div>
+      <div class="f3">
+        <div><label for="ad">Adults</label><input id="ad" type="number" inputmode="numeric" min="1" value="2"></div>
+        <div><label for="ch">Children</label><input id="ch" type="number" inputmode="numeric" min="0" value="1"></div>
+        <div><label for="in">Infants</label><input id="in" type="number" inputmode="numeric" min="0" value="0"></div>
+      </div>
+
+      <label>Add-ons</label>
+      <div class="check"><input type="checkbox" id="a1" data-price="600"><label for="a1">Airport transfers (₱600)</label></div>
+      <div class="check"><input type="checkbox" id="a2" data-price="1900"><label for="a2">Extra night stay (₱1,900)</label></div>
+      <div class="check"><input type="checkbox" id="a3" data-price="1500"><label for="a3">Single-occupancy supplement (₱1,500)</label></div>
+
+      <div class="sum">
+        <h3>Price summary</h3>
+      </div>
+      <h3 class="mt">Traveler details</h3>
+      <p class="notice sm">Enter a name for every traveler. Date of birth and other details can be added when available. The lead traveler must provide an ID/passport and emergency contact.</p>
+      <div id="passengerInputs" class="sne-passenger-entries"></div>
+
+      <h3 class="mt">Payment request</h3>
+      <div class="pay">
+        <label><input type="radio" name="plan" value="full" checked> Pay in full</label>
+        <label><input type="radio" name="plan" value="deposit"> ₱5,000 deposit</label>
+        <label><input type="radio" name="plan" value="split"> Split in 3</label>
+      </div>
+      <div class="pay">
+        <label><input type="radio" name="m" value="gcash" checked> GCash</label>
+        <label><input type="radio" name="m" value="maya"> Maya</label>
+        <label><input type="radio" name="m" value="card"> Card</label>
+        <label><input type="radio" name="m" value="bank_transfer"> Bank transfer</label>
+      </div>
+      <p class="notice sm">Creating a booking reserves seats and creates an invoice. Payment is not processed online; the agency verifies payment after follow-up.</p>
+      <button class="btn block mt" type="submit">Create booking</button>
+    </form>
+  </template>
 
 </body>
 </html>

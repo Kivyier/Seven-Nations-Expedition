@@ -52,7 +52,7 @@
     { code: 'MOND-01', slug: 'mondstadt', nation: 'Mondstadt', name: 'The City of Freedom Expedition',               dur: '3D2N', base: 12500, peak: 15600, active: true },
     { code: 'LIYU-02', slug: 'liyue',     nation: 'Liyue',     name: 'The Harbor of Stone and Commerce',             dur: '4D3N', base: 15000, peak: 18800, active: true },
     { code: 'INAZ-03', slug: 'inazuma',   nation: 'Inazuma',   name: 'The Realm of Eternal Thunder',                 dur: '4D3N', base: 18000, peak: 22500, active: true },
-    { code: 'SUME-04', slug: 'sumeru',    nation: 'Sumeru',    name: 'The City of Wisdom & Rainforest Retreat',      dur: '3D3N', base: 14000, peak: 17500, active: true },
+    { code: 'SUME-04', slug: 'sumeru',    nation: 'Sumeru',    name: 'The City of Wisdom & Rainforest Retreat',      dur: '3D2N', base: 14000, peak: 17500, active: true },
     { code: 'FONT-05', slug: 'fontaine',  nation: 'Fontaine',  name: 'The Capital of Justice, Steam, and Aquanics',  dur: '5D4N', base: 20000, peak: 25000, active: true },
     { code: 'NATL-06', slug: 'natlan',    nation: 'Natlan',    name: 'The Land of Ash, Hot Springs, and Valor',      dur: '4D3N', base: 16500, peak: 20600, active: true },
     { code: 'SNEZ-07', slug: 'snezhnaya', nation: 'Snezhnaya', name: 'The Eternal White Tundra',                     dur: '5D4N', base: 22000, peak: 27500, active: true }
@@ -218,8 +218,8 @@
     return season === 'Peak' ? pkg.peak : pkg.base;
   }
 
-  function quote(pkg, season, adults, children, addonCodes) {
-    const fare = priceFor(pkg, season);
+  function quote(pkg, season, adults, children, addonCodes, tierPrice) {
+    const fare = priceFor(pkg, season) + (tierPrice || 0);
     const addons = (addonCodes || []).map((code) => ({ code, label: ADDONS[code].label, price: ADDONS[code].price }));
     const addonTotal = addons.reduce((sum, a) => sum + a.price, 0);
     const childTotal = Math.round(children * fare * CONFIG.childRate);
@@ -256,18 +256,23 @@
     for (let i = 0; i < booking.children; i++) types.push('child');
     for (let i = 0; i < booking.infants; i++) types.push('infant');
     types.forEach((type, i) => {
+      const person = people && people[i] || {};
       db.passengers.push({
         id: 'p_' + booking.ref + '_' + (i + 1),
         bookingRef: booking.ref,
         type,
-        firstName: (people && people[i] && people[i].firstName) || '',
-        lastName: (people && people[i] && people[i].lastName) || '',
-        name: joinName(people && people[i] && people[i].firstName, people && people[i] && people[i].lastName),
-        dob: '',
-        idNumber: '',
-        emergencyName: '',
-        emergencyPhone: '',
-        diet: ''
+        firstName: person.firstName || '',
+        lastName: person.lastName || '',
+        name: joinName(person.firstName, person.lastName),
+        dob: person.dob || '',
+        idNumber: person.idNumber || '',
+        emergencyName: person.emergencyName || '',
+        emergencyPhone: person.emergencyPhone || '',
+        diet: person.diet || '',
+        verificationStatus: 'pending',
+        verificationNote: '',
+        reviewedAt: null,
+        reviewedBy: null
       });
     });
   }
@@ -319,6 +324,8 @@
       balance: b.total - paid,
       status: b.status,
       paymentStatus: b.paymentStatus,
+      tier: b.tier || 'standard',
+      paymentRequest: b.paymentRequest && b.paymentRequest.status === 'pending' ? b.paymentRequest : null,
       createdAt: b.createdAt,
       deadlines: {
         balanceDue: slot.date ? deadlineFor(slot.date, CONFIG.balanceDeadlineDays) : null,
@@ -421,6 +428,110 @@
 
   handlers.session = (ctx) => (ctx.session ? publicSession(ctx.session) : null);
 
+  handlers.profile = (ctx) => {
+    const session = requireRole(ctx, 'customer');
+    const user = ctx.db.users.find((item) => item.id === session.userId);
+    if (!user) fail(404, 'Customer profile not found.');
+    return { name: user.name, email: user.email, phone: user.phone || '' };
+  };
+
+  handlers.updateProfile = (ctx) => {
+    const session = requireRole(ctx, 'customer');
+    const user = ctx.db.users.find((item) => item.id === session.userId);
+    if (!user) fail(404, 'Customer profile not found.');
+
+    const name = cleanText(ctx.body.name, 2, 100, 'Full name', 'name');
+    if (!/^[\p{L}][\p{L} .'-]*$/u.test(name)) fail(422, 'Enter a valid full name.', 'name');
+    const email = String(ctx.body.email || '').trim().toLowerCase();
+    const phone = String(ctx.body.phone || '').replace(/[\s-]/g, '');
+    const currentPassword = String(ctx.body.currentPassword || '');
+    if (!EMAIL_RE.test(email) || email.length > 100) fail(422, 'Enter a valid email address.', 'email');
+    if (phone && !PH_MOBILE_RE.test(phone)) fail(422, 'Enter a valid Philippine mobile number.', 'phone');
+    if (currentPassword !== user.password) fail(401, 'Your current password is incorrect.', 'currentPassword');
+    if (ctx.db.users.some((item) => item.id !== user.id && item.email === email)
+      || ctx.db.directors.some((item) => item.email === email)) {
+      fail(409, 'An account with this email already exists.', 'email');
+    }
+
+    const parts = splitName(name);
+    Object.assign(user, { ...parts, name, email, phone });
+    ctx.setSession = { ...session, name, email };
+    ctx.dirty = true;
+    return { name, email, phone };
+  };
+
+  handlers.changePassword = (ctx) => {
+    const session = requireRole(ctx, 'customer');
+    const user = ctx.db.users.find((item) => item.id === session.userId);
+    if (!user) fail(404, 'Customer profile not found.');
+    const currentPassword = String(ctx.body.currentPassword || '');
+    const newPassword = String(ctx.body.newPassword || '');
+    if (currentPassword !== user.password) fail(401, 'Your current password is incorrect.', 'currentPassword');
+    if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      fail(422, 'Password needs at least 8 characters, including a letter and a number.', 'newPassword');
+    }
+    if (newPassword === currentPassword) fail(422, 'Choose a password different from your current one.', 'newPassword');
+    user.password = newPassword;
+    ctx.dirty = true;
+    return { ok: true };
+  };
+
+  handlers.lookupBooking = (ctx) => {
+    const reference = String(ctx.body.reference || '').trim().toUpperCase();
+    const email = String(ctx.body.email || '').trim().toLowerCase();
+    if (!reference || !EMAIL_RE.test(email)) fail(422, 'Enter a booking reference and valid booking email.');
+    const booking = ctx.db.bookings.find((item) => item.ref.toUpperCase() === reference || item.invoice.toUpperCase() === reference);
+    const customer = booking && ctx.db.users.find((item) => item.id === booking.userId);
+    if (!booking || !customer || customer.email.toLowerCase() !== email) {
+      fail(404, 'No booking matched those details. Check the reference and booking email.');
+    }
+    const view = bookingView(ctx.db, booking, false);
+    return {
+      ref: view.ref,
+      invoice: view.invoice,
+      packageName: view.packageName,
+      nation: view.nation,
+      departureDate: view.departureDate,
+      status: view.status,
+      paymentStatus: view.paymentStatus,
+      total: view.total,
+      amountPaid: view.amountPaid,
+      balance: view.balance,
+      deadlines: { balanceDue: view.deadlines.balanceDue }
+    };
+  };
+
+  handlers.createInquiry = (ctx) => {
+    const firstName = cleanText(ctx.body.firstName, 2, 40, 'First name', 'firstName');
+    const lastName = cleanText(ctx.body.lastName, 2, 40, 'Last name', 'lastName');
+    const email = String(ctx.body.email || '').trim().toLowerCase();
+    const nation = String(ctx.body.nation || '').trim();
+    const message = cleanText(ctx.body.message, 10, 1000, 'Message', 'message');
+    if (!EMAIL_RE.test(email)) fail(422, 'Enter a valid email address.', 'email');
+    if (!ctx.db.packages.some((pkg) => pkg.nation === nation)) fail(422, 'Choose a destination.', 'nation');
+    if (!Array.isArray(ctx.db.inquiries)) ctx.db.inquiries = [];
+    const inquiry = {
+      id: newId('inq'),
+      clientId: ctx.session && ctx.session.role === 'customer' ? ctx.session.userId : null,
+      contactName: joinName(firstName, lastName),
+      email,
+      nation,
+      message,
+      status: 'new',
+      submittedAt: new Date().toISOString()
+    };
+    ctx.db.inquiries.push(inquiry);
+    ctx.dirty = true;
+    return { id: inquiry.id, status: inquiry.status };
+  };
+
+  handlers.inquiries = (ctx) => {
+    requireRole(ctx, 'director');
+    return (Array.isArray(ctx.db.inquiries) ? ctx.db.inquiries : [])
+      .slice()
+      .sort((a, b) => String(b.submittedAt || '').localeCompare(String(a.submittedAt || '')));
+  };
+
   handlers.slots = (ctx) => {
     let list = ctx.db.slots.map((s) => slotView(ctx.db, s));
     if (ctx.query.packageCode) list = list.filter((s) => s.packageCode === ctx.query.packageCode);
@@ -458,7 +569,16 @@
     const addonCodes = Array.isArray(body.addons) ? body.addons : [];
     if (addonCodes.some((code) => !ADDONS[code])) fail(422, 'One of the add-ons is not available.', 'addons');
 
-    const q = quote(pkg, slot.season, adults, children, addonCodes);
+    const tierPrices = { standard: 0, comfort: 1800, premium: 3500 };
+    const tier = body.tier || 'standard';
+    if (!Object.prototype.hasOwnProperty.call(tierPrices, tier)) fail(422, 'Choose an available package tier.', 'tier');
+    const q = quote(pkg, slot.season, adults, children, addonCodes, tierPrices[tier]);
+    const plan = body.paymentPlan || 'full';
+    if (!['full', 'deposit', 'split'].includes(plan)) fail(422, 'Choose a payment plan.', 'paymentPlan');
+    const method = body.paymentMethod || 'gcash';
+    if (!['gcash', 'maya', 'card', 'bank_transfer'].includes(method)) fail(422, 'Choose a payment method.', 'paymentMethod');
+    const dueNow = plan === 'deposit' ? Math.min(CONFIG.deposit, q.total) : plan === 'split' ? Math.ceil(q.total / 3) : q.total;
+    const methodNames = { gcash: 'GCash', maya: 'Maya', card: 'Card', bank_transfer: 'Bank transfer' };
     const booking = {
       ref: generateRef(ctx.db),
       invoice: null,
@@ -468,22 +588,48 @@
       adults,
       children,
       infants,
+      tier,
       addons: q.addons,
       total: q.total,
       status: 'pending',
       paymentStatus: 'unpaid',
+      paymentRequest: { method, methodName: methodNames[method], plan, amount: dueNow, status: 'pending' },
       createdAt: new Date().toISOString()
     };
     booking.invoice = 'INV-' + compactDate(slot.date) + '-' + booking.ref.slice(3);
-    ctx.db.bookings.push(booking);
 
     const people = Array.isArray(body.passengers) ? body.passengers.map((p) => {
       const legacy = splitName(p && p.name);
       return {
-        firstName: String((p && p.firstName !== undefined ? p.firstName : legacy.firstName) || '').trim().slice(0, 40),
-        lastName: String((p && p.lastName !== undefined ? p.lastName : legacy.lastName) || '').trim().slice(0, 40)
+        firstName: String((p && p.firstName !== undefined ? p.firstName : legacy.firstName) || '').trim(),
+        lastName: String((p && p.lastName !== undefined ? p.lastName : legacy.lastName) || '').trim(),
+        dob: String((p && p.dob) || '').trim(),
+        idNumber: String((p && p.idNumber) || '').trim(),
+        emergencyName: String((p && p.emergencyName) || '').trim(),
+        emergencyPhone: String((p && p.emergencyPhone) || '').trim(),
+        diet: String((p && p.diet) || '').trim()
       };
     }) : [];
+    if (people.length !== adults + children + infants) {
+      fail(422, 'Enter details for every traveler.', 'passengers');
+    }
+    people.forEach((person, index) => {
+      person.firstName = checkPersonName(person.firstName, 'Traveler ' + (index + 1) + ' first name', 'passengers');
+      person.lastName = checkPersonName(person.lastName, 'Traveler ' + (index + 1) + ' last name', 'passengers');
+      if (person.dob && (!ISO_DATE_RE.test(person.dob) || person.dob > todayIso())) {
+        fail(422, 'Enter a valid date of birth that is not in the future.', 'passengers');
+      }
+      if (person.idNumber && !ID_RE.test(person.idNumber)) fail(422, 'Enter a valid ID or passport number.', 'passengers');
+      if (person.emergencyName && !NAME_CHARS_RE.test(person.emergencyName)) fail(422, 'Enter a valid emergency contact name.', 'passengers');
+      if (person.emergencyPhone && !PHONE_RE.test(person.emergencyPhone)) fail(422, 'Enter a valid emergency contact number.', 'passengers');
+      if (person.diet.length > 200) fail(422, 'Keep dietary notes under 200 characters.', 'passengers');
+    });
+    const lead = people[0] || {};
+    if (!ID_RE.test(lead.idNumber || '')) fail(422, 'Enter a valid ID or passport number.', 'idNumber');
+    lead.emergencyName = checkPersonName(lead.emergencyName, 'Emergency contact name', 'emergencyName');
+    if (!PHONE_RE.test(lead.emergencyPhone || '')) fail(422, 'Enter a valid emergency contact number.', 'emergencyPhone');
+    if (lead.diet.length > 200) fail(422, 'Keep dietary notes under 200 characters.', 'diet');
+    ctx.db.bookings.push(booking);
     makePassengers(ctx.db, booking, people);
     ctx.dirty = true;
     return bookingView(ctx.db, booking, true);
@@ -529,7 +675,10 @@
     if (status !== undefined && !['pending', 'confirmed', 'cancelled'].includes(status)) fail(422, 'Invalid booking status.', 'status');
     if (paymentStatus !== undefined && !['unpaid', 'deposit', 'paid', 'refunded'].includes(paymentStatus)) fail(422, 'Invalid payment status.', 'paymentStatus');
     if (status !== undefined) booking.status = status;
-    if (paymentStatus !== undefined) booking.paymentStatus = paymentStatus;
+    if (paymentStatus !== undefined) {
+      booking.paymentStatus = paymentStatus;
+      if (booking.paymentRequest) booking.paymentRequest.status = 'rejected';
+    }
     ctx.dirty = true;
     return bookingView(ctx.db, booking, false);
   };
@@ -543,9 +692,39 @@
         const slot = ctx.db.slots.find((s) => s.id === booking.slotId) || {};
         const pkg = ctx.db.packages.find((x) => x.code === booking.packageCode) || {};
         const user = ctx.db.users.find((u) => u.id === booking.userId) || {};
-        return { ...p, customerName: user.name || '', packageName: pkg.name || '', departureDate: slot.date || '', bookingStatus: booking.status || '' };
+        return {
+          ...p,
+          verificationStatus: p.verificationStatus || 'pending',
+          verificationNote: p.verificationNote || '',
+          reviewedAt: p.reviewedAt || null,
+          reviewedBy: p.reviewedBy || null,
+          customerName: user.name || '',
+          packageName: pkg.name || '',
+          departureDate: slot.date || '',
+          bookingStatus: booking.status || ''
+        };
       })
       .filter((p) => !q || [p.name, p.bookingRef, p.customerName].some((s) => String(s || '').toLowerCase().includes(q)));
+  };
+
+  handlers.verifyPassenger = (ctx) => {
+    const session = requireRole(ctx);
+    if (!['director', 'admin'].includes(session.role)) fail(403, 'You do not have access to this page.');
+    const passenger = ctx.db.passengers.find((item) => item.id === ctx.params[0]);
+    if (!passenger) fail(404, 'Passenger record not found.');
+    const status = String(ctx.body.status || '');
+    const note = String(ctx.body.note || '').trim();
+    if (!['pending', 'verified', 'needs_review'].includes(status)) fail(422, 'Choose a valid verification status.', 'status');
+    if (note.length > 500) fail(422, 'Keep the review note under 500 characters.', 'note');
+    if (status === 'needs_review' && !note) fail(422, 'Add a note explaining what needs correction.', 'note');
+    Object.assign(passenger, {
+      verificationStatus: status,
+      verificationNote: note,
+      reviewedAt: status === 'pending' ? null : new Date().toISOString(),
+      reviewedBy: status === 'pending' ? null : session.name
+    });
+    ctx.dirty = true;
+    return { ...passenger };
   };
 
   handlers.updatePassenger = (ctx) => {
@@ -579,6 +758,10 @@
 
     Object.assign(passenger, next);
     passenger.name = joinName(passenger.firstName, passenger.lastName);
+    passenger.verificationStatus = 'pending';
+    passenger.verificationNote = '';
+    passenger.reviewedAt = null;
+    passenger.reviewedBy = null;
     ctx.dirty = true;
     return { ...passenger };
   };
@@ -729,6 +912,12 @@
     ['POST',   /^\/auth\/login$/,           handlers.login],
     ['POST',   /^\/auth\/logout$/,          handlers.logout],
     ['GET',    /^\/session$/,               handlers.session],
+    ['GET',    /^\/account\/profile$/,      handlers.profile],
+    ['PATCH',  /^\/account\/profile$/,     handlers.updateProfile],
+    ['PATCH',  /^\/account\/password$/,    handlers.changePassword],
+    ['GET',    /^\/inquiries$/,             handlers.inquiries],
+    ['POST',   /^\/inquiries$/,             handlers.createInquiry],
+    ['POST',   /^\/bookings\/lookup$/,      handlers.lookupBooking],
     ['GET',    /^\/packages$/,              handlers.packages],
     ['GET',    /^\/slots$/,                 handlers.slots],
     ['GET',    /^\/bookings$/,              handlers.bookings],
@@ -736,6 +925,7 @@
     ['GET',    /^\/bookings\/([^/]+)$/,     handlers.booking],
     ['PATCH',  /^\/bookings\/([^/]+)$/,     handlers.updateBooking],
     ['GET',    /^\/passengers$/,            handlers.passengers],
+    ['PATCH',  /^\/passengers\/([^/]+)\/verification$/, handlers.verifyPassenger],
     ['PATCH',  /^\/passengers\/([^/]+)$/,   handlers.updatePassenger],
     ['DELETE', /^\/passengers\/([^/]+)$/,   handlers.deletePassenger],
     ['POST',   /^\/packages$/,              handlers.createPackage],
@@ -778,16 +968,34 @@
   }
 
   async function remoteRequest(method, path, body) {
-    const res = await fetch(CONFIG.apiBase + '/api' + path, {
-      method,
-      credentials: 'include',
-      headers: body ? { 'Content-Type': 'application/json' } : {},
-      body: body ? JSON.stringify(body) : undefined
-    });
-    let data = {};
-    try { data = await res.json(); } catch (_) { data = {}; }
-    if (!res.ok) throw new ApiError(res.status, data.message || 'Request failed.', data.field);
-    return data;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 20000);
+    try {
+      const res = await fetch(CONFIG.apiBase + '/api' + path, {
+        method,
+        credentials: 'include',
+        headers: body ? { 'Content-Type': 'application/json' } : {},
+        body: body ? JSON.stringify(body) : undefined,
+        signal: controller.signal
+      });
+      let data;
+      try {
+        data = await res.json();
+      } catch (err) {
+        if (err && err.name === 'AbortError') throw err;
+        throw new ApiError(502, 'The server returned an invalid response.');
+      }
+      if (!res.ok) throw new ApiError(res.status, data.message || 'Request failed.', data.field);
+      return data;
+    } catch (err) {
+      if (err instanceof ApiError) throw err;
+      if (err && err.name === 'AbortError') {
+        throw new ApiError(408, 'The server took too long to respond. Please try again.');
+      }
+      throw new ApiError(0, 'Unable to reach the server. Check your connection and try again.');
+    } finally {
+      clearTimeout(timeoutId);
+    }
   }
 
   function call(method, path, body) {
@@ -808,17 +1016,24 @@
     register: (data) => call('POST', '/auth/register', data),
     login: (data) => call('POST', '/auth/login', data),
     logout: () => call('POST', '/auth/logout'),
+    profile: () => call('GET', '/account/profile'),
+    updateProfile: (data) => call('PATCH', '/account/profile', data),
+    changePassword: (data) => call('PATCH', '/account/password', data),
+    inquiries: () => call('GET', '/inquiries'),
+    createInquiry: (data) => call('POST', '/inquiries', data),
 
     packages: () => call('GET', '/packages'),
     slots: (query) => call('GET', withQuery('/slots', query)),
 
     bookings: (query) => call('GET', withQuery('/bookings', query)),
     booking: (ref) => call('GET', '/bookings/' + enc(ref)),
+    lookupBooking: (data) => call('POST', '/bookings/lookup', data),
     createBooking: (data) => call('POST', '/bookings', data),
     updateBooking: (ref, data) => call('PATCH', '/bookings/' + enc(ref), data),
 
     passengers: (query) => call('GET', withQuery('/passengers', query)),
     updatePassenger: (id, data) => call('PATCH', '/passengers/' + enc(id), data),
+    verifyPassenger: (id, data) => call('PATCH', '/passengers/' + enc(id) + '/verification', data),
     deletePassenger: (id) => call('DELETE', '/passengers/' + enc(id)),
 
     createPackage: (data) => call('POST', '/packages', data),
@@ -837,7 +1052,15 @@
   root.SNE.ApiError = ApiError;
   root.SNE.api = Object.freeze(api);
   root.SNE.addons = ADDONS;
-  root.SNE.helpers = Object.freeze({ todayIso, deadlineFor, priceFor, amountPaidFor, splitName });
+  root.SNE.helpers = Object.freeze({
+    todayIso,
+    deadlineFor,
+    priceFor,
+    amountPaidFor,
+    splitName,
+    isValidIdNumber: (value) => ID_RE.test(value),
+    isValidContactPhone: (value) => PHONE_RE.test(value)
+  });
   root.SNE.resetDemoData = function () {
     storage.remove(CONFIG.dbKey);
     storage.remove(CONFIG.sessionKey);
@@ -895,12 +1118,60 @@
 
   const STATUS_LABELS = {
     pending: 'Pending', confirmed: 'Confirmed', cancelled: 'Cancelled',
-    unpaid: 'Unpaid', deposit: 'Deposit paid', paid: 'Paid in full', refunded: 'Refunded'
+    unpaid: 'Unpaid', deposit: 'Deposit paid', paid: 'Paid in full', refunded: 'Refunded',
+    verified: 'Verified', needs_review: 'Needs correction',
+    new: 'New', contacted: 'Contacted', in_progress: 'In progress',
+    resolved: 'Resolved', closed: 'Closed'
   };
 
   function statusBadge(value) {
-    const tone = { confirmed: 'ok', paid: 'ok', pending: 'warn', deposit: 'warn', unpaid: 'warn', cancelled: 'bad', refunded: 'muted' }[value] || 'muted';
+    const tone = {
+      confirmed: 'ok', paid: 'ok', verified: 'ok', resolved: 'ok',
+      pending: 'warn', deposit: 'warn', unpaid: 'warn', new: 'warn',
+      contacted: 'warn', in_progress: 'warn',
+      cancelled: 'bad', needs_review: 'bad', refunded: 'muted'
+    }[value] || 'muted';
     return el('span', { class: 'sne-badge is-' + tone, text: STATUS_LABELS[value] || value });
+  }
+
+  function csvField(value) {
+    let text = String(value == null ? '' : value);
+    if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+    return '"' + text.replace(/"/g, '""') + '"';
+  }
+
+  function downloadManifest(booking) {
+    const passengers = Array.isArray(booking.passengers) ? booking.passengers : [];
+    if (!passengers.length) {
+      toast('This booking has no passenger records to export.', 'bad');
+      return;
+    }
+    const verificationSupported = passengers.every((passenger) => passenger.verificationSupported !== false);
+    const allVerified = verificationSupported && passengers.every((passenger) => passenger.verificationStatus === 'verified');
+    const columns = [
+      'Booking reference', 'Invoice reference', 'Package', 'Nation', 'Departure',
+      'Traveler', 'Guest type', 'Date of birth', 'ID/passport', 'Dietary requirements',
+      'Emergency contact', 'Emergency phone', 'Verification status', 'Manifest state'
+    ];
+    const rows = passengers.map((passenger) => [
+      booking.ref, booking.invoice, booking.packageName, booking.nation, booking.departureDate,
+      passenger.name || [passenger.firstName, passenger.lastName].filter(Boolean).join(' '),
+      passenger.type, passenger.dobSupported === false ? 'Not stored' : passenger.dob,
+      passenger.idNumber, passenger.diet, passenger.emergencyName, passenger.emergencyPhone,
+      verificationSupported ? (passenger.verificationStatus || 'pending') : 'Not tracked',
+      allVerified ? 'FINAL' : (verificationSupported ? 'DRAFT - review pending' : 'DRAFT - verification not tracked')
+    ]);
+    const csv = [columns, ...rows].map((row) => row.map(csvField).join(',')).join('\r\n');
+    const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = el('a', {
+      href: url,
+      download: 'manifest-' + String(booking.invoice || booking.ref).replace(/[^A-Za-z0-9_-]/g, '-') + '.csv'
+    });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
   /* ---------- Toasts ---------- */
@@ -1141,15 +1412,21 @@
 
 
   /* ---------- Portal router: one page, hash routes ---------- */
-  const PORTAL_ROUTES = ['account', 'my-bookings', 'director-login', 'dashboard'];
+  const PORTAL_ROUTES = ['account', 'profile', 'booking-lookup', 'my-bookings', 'director-login', 'dashboard'];
+  const DIRECTOR_ROUTES = ['director-login', 'dashboard'];
+  const isDirectorPortal = new URLSearchParams(window.location.search).get('portal') === 'director' ||
+    /\/director\/?$/.test(window.location.pathname);
   const PORTAL_TITLES = {
     'account': 'Log in',
+    'profile': 'Your profile',
+    'booking-lookup': 'Find your booking',
     'my-bookings': 'My Bookings',
     'director-login': 'Director sign-in',
     'dashboard': 'Director Dashboard'
   };
   const baseTitle = document.title;
   const routeHandlers = {};
+  let hasShownRoute = false;
 
   function routeFromHash() {
     return window.location.hash.replace(/^#/, '');
@@ -1164,9 +1441,35 @@
     else window.location.hash = route;
   }
 
+  function redirectToDirectorPortal(route) {
+    const url = new URL(window.location.href);
+    url.searchParams.set('portal', 'director');
+    url.hash = route;
+    window.location.replace(url.href);
+  }
+
+  function redirectToCustomerPortal(route) {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('portal');
+    url.hash = route;
+    window.location.replace(url.href);
+  }
+
   function showRoute(hash) {
+    if (!isDirectorPortal && DIRECTOR_ROUTES.includes(hash)) {
+      redirectToDirectorPortal(hash);
+      return;
+    }
+    if (isDirectorPortal && !DIRECTOR_ROUTES.includes(hash)) {
+      hash = 'director-login';
+      window.history.replaceState(null, '', window.location.pathname + window.location.search + '#director-login');
+    }
+
+    const wasPortal = document.body.classList.contains('is-portal');
     const isPortal = PORTAL_ROUTES.includes(hash);
     document.body.classList.toggle('is-portal', isPortal);
+    document.body.classList.toggle('is-director-entry', isDirectorPortal);
+    document.body.classList.toggle('is-auth-entry', hash === 'account' || hash === 'director-login');
     $$('.portal-view').forEach((view) => {
       view.hidden = !(isPortal && view.dataset.route === hash);
     });
@@ -1174,19 +1477,25 @@
     if (isPortal) {
       document.title = PORTAL_TITLES[hash] + ' · Seven Nations Expedition';
       window.scrollTo(0, 0);
-      const handler = routeHandlers[hash];
-      if (handler) {
-        Promise.resolve().then(handler).catch((err) => toast(errorMessage(err), 'bad'));
-      }
     } else {
       document.title = baseTitle;
       const target = hash ? document.getElementById(hash) : null;
       if (target) target.scrollIntoView();
     }
+
+    const shouldLoadHome = !isPortal && (hash === '' || wasPortal || !hasShownRoute);
+    hasShownRoute = true;
+    const handler = isPortal ? routeHandlers[hash] : (shouldLoadHome ? routeHandlers.home : null);
+    if (handler) {
+      Promise.resolve().then(handler).catch((err) => toast(errorMessage(err), 'bad'));
+    }
   }
 
   function startRouter() {
     window.addEventListener('hashchange', () => showRoute(routeFromHash()));
+    if (!routeFromHash()) {
+      window.history.replaceState(null, '', isDirectorPortal ? '?portal=director#director-login' : '#account');
+    }
     showRoute(routeFromHash());
   }
 
@@ -1194,8 +1503,86 @@
   root.SNE.onRoute = onRoute;
   root.SNE.startRouter = startRouter;
 
+  let headerSession = null;
+  function syncHeaderNavigation(session) {
+    headerSession = session || null;
+    const director = Boolean(session && (session.role === 'director' || session.role === 'admin'));
+    $$('[data-public-nav]').forEach((link) => { link.hidden = director || isDirectorPortal; });
+    $$('[data-director-nav]').forEach((link) => { link.hidden = !director; });
+
+    const accountLink = $('#accountNav');
+    if (accountLink) {
+      accountLink.hidden = director || isDirectorPortal;
+      if (session && session.role === 'customer') {
+        accountLink.href = '#profile';
+        accountLink.textContent = 'Profile';
+      } else {
+        accountLink.href = '#account';
+        accountLink.textContent = 'Log in';
+      }
+    }
+
+    const bookingsLink = $('#myBookingsNav');
+    if (bookingsLink) bookingsLink.hidden = isDirectorPortal || !(session && session.role === 'customer');
+
+    const logoutLink = $('#headerLogout');
+    if (logoutLink) logoutLink.hidden = !session;
+  }
+
+  root.SNE.syncHeaderNavigation = syncHeaderNavigation;
+
+  const nav = $('#nav');
+  const menuToggle = $('#menu');
+  if (nav) {
+    nav.addEventListener('click', (event) => {
+      const link = event.target.closest('a');
+      if (!link) return;
+      if (menuToggle) menuToggle.checked = false;
+
+      const sectionId = link.dataset.dashboardTarget;
+      if (!sectionId) return;
+      event.preventDefault();
+      const scrollToSection = () => {
+        const section = document.getElementById(sectionId);
+        if (section && !section.closest('[hidden]')) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+      if (window.location.hash === '#dashboard') {
+        scrollToSection();
+      } else {
+        window.addEventListener('hashchange', scrollToSection, { once: true });
+        go('dashboard');
+      }
+    });
+  }
+
+  const headerLogout = $('#headerLogout');
+  if (headerLogout) {
+    headerLogout.addEventListener('click', async (event) => {
+      event.preventDefault();
+      try {
+        await root.SNE.api.logout();
+        const landingRoute = headerSession && ['director', 'admin'].includes(headerSession.role) ? 'director-login' : 'account';
+        syncHeaderNavigation(null);
+        go(landingRoute);
+      } catch (err) {
+        toast(errorMessage(err), 'bad');
+      }
+    });
+  }
+
+  if (nav) {
+    root.SNE.api.session()
+      .then((session) => {
+        syncHeaderNavigation(session);
+        if (isDirectorPortal && session && session.role === 'customer') {
+          redirectToCustomerPortal('account');
+        }
+      })
+      .catch((err) => toast('Unable to verify your sign-in: ' + errorMessage(err), 'bad'));
+  }
+
   root.SNEUI = Object.freeze({
-    $, $$, el, fmtPeso, fmtDate, fmtDateTime, statusBadge, STATUS_LABELS,
+    $, $$, el, fmtPeso, fmtDate, fmtDateTime, statusBadge, STATUS_LABELS, downloadManifest,
     toast, createDialog, confirmDialog,
     setFieldError, clearFieldErrors, validateForm, showFormAlert, rules,
     countdownParts, formatCountdown, startCountdowns,
@@ -1268,7 +1655,7 @@
       name: 'The City of Wisdom & Rainforest Retreat',
       base: 14000,
       peak: 17500,
-      katheryneNote: '“Wisdom lies in Sumeru’s rainforests—3D3N adventures begin at ₱14,000.”',
+      katheryneNote: '“Wisdom lies in Sumeru’s rainforests—3D2N adventures begin at ₱14,000.”',
       directorTip: 'Wear breathable cotton and waterproof boots—rainforest canopy trails stay misty until noon.',
       packingTips: [
         'Insect repellent & rain poncho for rainforest',
@@ -1338,7 +1725,6 @@
   const CHILD_RATE    = 0.75;
   const DEPOSIT       = 5000;
   const MAX_TRAVELERS = 20;
-  const MAX_FILE_MB   = 5;
   const STORAGE_KEY   = 'sne_saved_pkgs';
 
 
@@ -1351,8 +1737,6 @@
   const peso          = (amount) => '₱' + Math.round(amount).toLocaleString('en-PH');
   const plural        = (n, word, many) => n + ' ' + (n === 1 ? word : (many || word + 's'));
   const toInt         = (value) => (/^\d+$/.test(String(value).trim()) ? parseInt(value, 10) : NaN);
-  const makeReference = () => 'BT-' + (2100 + Math.floor(Math.random() * 900));
-
   function el(tag, attrs = {}, children = []) {
     const node = document.createElement(tag);
     Object.entries(attrs).forEach(([key, value]) => {
@@ -1700,69 +2084,36 @@
     checkScroll();
   }
 
-  function initCompassNavigation() {
-    const rotations = {
-      'compass-mondstadt': 0,
-      'compass-liyue': 60,
-      'compass-inazuma': 120,
-      'compass-sumeru': 165,
-      'compass-fontaine': 195,
-      'compass-natlan': 270,
-      'compass-snezhnaya': 315
-    };
-
-    $$('.hero-compass').forEach((compass) => {
-      const needle = $('.compass-needle', compass);
-      if (!needle) return;
-
-      $$('.compass-node', compass).forEach((node) => {
-        const className = Object.keys(rotations).find((name) => node.classList.contains(name));
-        const href = node.getAttribute('href');
-        if (!className || !href) return;
-
-        node.addEventListener('click', (event) => {
-          if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-          event.preventDefault();
-          if (compass.dataset.navigating) return;
-
-          compass.dataset.navigating = 'true';
-          needle.style.transition = 'transform 3s cubic-bezier(.45, 0, .2, 1)';
-          needle.style.transform = `translate(-50%, -50%) rotate(${rotations[className] + 360}deg)`;
-
-          window.setTimeout(() => {
-            window.location.assign(href);
-          }, 3000);
-        });
-      });
-    });
-  }
-
-
   /* ========================================================================
      5. LANDING PAGE: PACKAGES, SAVED HEARTS & BOOKING PREVIEWS
      ======================================================================== */
   function initSavedPersistence() {
-    const checkboxes = $$('.pkg .toggle');
+    const pkgListWrap = $('#pkgListWrap');
     const savedLabel = $('label[for="onlysaved"]');
-    if (!checkboxes.length) return;
+    if (!pkgListWrap) return;
 
-    const savedIds = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    let savedIds = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
 
     const updateBadge = () => {
+      const checkboxes = $$('.pkg .toggle');
       const count = checkboxes.filter((cb) => cb.checked).length;
       if (savedLabel) {
         savedLabel.textContent = count ? `♥ Saved only (${count})` : '♥ Saved only';
       }
     };
 
-    checkboxes.forEach((cb) => {
-      if (savedIds.includes(cb.id)) cb.checked = true;
-
-      cb.addEventListener('change', () => {
-        const current = checkboxes.filter((c) => c.checked).map((c) => c.id);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
-        updateBadge();
-      });
+    $$('.pkg .toggle').forEach((checkbox) => {
+      if (savedIds.includes(checkbox.id)) checkbox.checked = true;
+    });
+    window.SNE.restoreSavedPackage = (card) => {
+      const checkbox = $('.toggle', card);
+      if (checkbox && savedIds.includes(checkbox.id)) checkbox.checked = true;
+    };
+    pkgListWrap.addEventListener('change', (event) => {
+      if (!event.target.matches('.pkg .toggle')) return;
+      savedIds = $$('.pkg .toggle:checked').map((checkbox) => checkbox.id);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(savedIds));
+      updateBadge();
     });
 
     updateBadge();
@@ -1790,7 +2141,7 @@
 
   function initPackageFilter() {
     const form  = $('#filter');
-    const cards = $$('.pkg');
+    let cards = $$('.pkg');
     if (!form || !cards.length) return;
 
     const savedOnly  = $('#onlysaved');
@@ -1820,11 +2171,20 @@
     }
 
     function matches(card, f) {
+      if (card.dataset.active === 'false') return false;
       if (f.nation && card.dataset.nation !== f.nation) return false;
       if (f.bud    && card.dataset.bud    !== f.bud)    return false;
       if (f.dur    && card.dataset.dur    !== f.dur)    return false;
       if (f.style  && card.dataset.style  !== f.style)  return false;
-      if (f.date   && lastDeparture < f.date)           return false;
+      if (f.date) {
+        const code = card.dataset.packageCode || PACKAGE_LIST.find((pkg) => pkg.nation === card.dataset.nation)?.code;
+        const liveSlots = window.SNE.liveSlots;
+        if (Array.isArray(liveSlots)) {
+          if (!liveSlots.some((slot) => slot.packageCode === code && slot.bookable && slot.date >= f.date)) return false;
+        } else if (lastDeparture < f.date) {
+          return false;
+        }
+      }
       if (f.saved  && !$('.toggle:checked', card))      return false;
       return true;
     }
@@ -1857,6 +2217,7 @@
     }
 
     function apply() {
+      cards = $$('.pkg');
       syncOptionAvailability();
       const f = readFilters();
       let shown = 0;
@@ -1878,9 +2239,14 @@
       if (shown === 0) {
         if (f.saved && !$('.pkg .toggle:checked')) {
           emptyText.textContent = 'You haven’t saved any packages yet. Tap the ♥ on a package to save it.';
-        } else if (f.date && lastDeparture < f.date) {
-          emptyText.textContent = 'There are no departures on or after that date. The last scheduled departure is ' +
-                                  DEPARTURES[DEPARTURES.length - 1].label + '.';
+        } else if (f.date) {
+          const liveDates = Array.isArray(window.SNE.liveSlots)
+            ? window.SNE.liveSlots.filter((slot) => slot.bookable).map((slot) => slot.date).sort()
+            : [];
+          const latest = liveDates[liveDates.length - 1];
+          emptyText.textContent = latest && latest < f.date
+            ? 'There are no departures on or after that date. The latest available departure is ' + window.SNEUI.fmtDate(latest) + '.'
+            : 'No packages have open departures on or after that date.';
         } else {
           emptyText.textContent = 'Try a different destination, budget, duration or style.';
         }
@@ -1910,6 +2276,7 @@
     if (emptyReset) emptyReset.addEventListener('click', resetAll);
 
     apply();
+    window.SNE.applyPackageFilters = apply;
   }
 
   function initBookingDocPreviews() {
@@ -1952,6 +2319,8 @@
     if (!form) return;
 
     let validator;
+    const submit = $('button[type="submit"]', form);
+    const status = $('#inqMsg');
 
     const rules = [
       { field: '#inFirst', check: checks.firstName },
@@ -1972,20 +2341,34 @@
     validator = createValidator(form, rules, () => {
       const firstName = $('#inFirst').value.trim();
       const fullName = `${firstName} ${$('#inLast').value.trim()}`;
+      submit.disabled = true;
+      if (status) status.textContent = 'Saving your inquiry…';
 
-      Modal.open({
-        title: `Thank you, ${firstName}!`,
-        body: [
-          el('p', { text: 'Your inquiry passed all checks. In the live site the agency would now reply by email with details for your chosen package.' }),
-          summaryList([
-            ['Name',        fullName],
-            ['Email',       $('#iemail').value.trim()],
-            ['Destination', $('#idest').value],
-            ['Message',     $('#imsg').value.trim()]
-          ]),
-          el('p', { class: 'notice sm', text: 'Prototype: nothing was sent or saved.' })
-        ],
-        onClose: () => validator.reset()
+      window.SNE.api.createInquiry({
+        firstName,
+        lastName: $('#inLast').value.trim(),
+        email: $('#iemail').value.trim(),
+        nation: $('#idest').value,
+        message: $('#imsg').value.trim()
+      }).then(() => {
+        Modal.open({
+          title: `Thank you, ${firstName}!`,
+          body: [
+            el('p', { text: 'Your inquiry has been saved. The agency can follow up using the email address you provided.' }),
+            summaryList([
+              ['Name', fullName],
+              ['Email', $('#iemail').value.trim()],
+              ['Destination', $('#idest').value]
+            ]),
+            el('p', { class: 'notice sm', text: 'No email is sent automatically by this prototype.' })
+          ],
+          onClose: () => validator.reset()
+        });
+        if (status) status.textContent = 'Inquiry saved successfully.';
+      }).catch((err) => {
+        if (status) status.textContent = err.message || 'Your inquiry could not be saved. Please try again.';
+      }).finally(() => {
+        submit.disabled = false;
       });
     });
   }
@@ -2268,13 +2651,13 @@
     if (!depTable) return;
 
     depTable.classList.add('dep-table');
-    const rows = $$('tbody tr', depTable);
+    const tbody = $('tbody', depTable);
 
     const syncActiveRow = () => {
-      const selectedDate = depSelect.value;
-      rows.forEach((row) => {
+      const selectedDate = depSelect.selectedOptions[0]?.dataset.date || depSelect.value;
+      $$('tr', tbody).forEach((row) => {
         const dateCell = $('td', row);
-        const isMatch  = dateCell && dateCell.textContent.trim() === selectedDate;
+        const isMatch  = dateCell && (dateCell.dataset.date === selectedDate || dateCell.textContent.trim() === selectedDate);
         row.classList.toggle('is-selected', isMatch);
       });
     };
@@ -2301,23 +2684,13 @@
 
     tableWrap.after(checklistCard);
 
-    rows.forEach((row) => {
-      const cells = $$('td', row);
-      if (cells.length < 4) return;
-      const dateText  = cells[0].textContent.trim();
-      const slotMatch = cells[3].textContent.trim().match(/^(\d+)\s+of\s+\d+/);
-
-      if (slotMatch && Number(slotMatch[1]) <= 5) {
-        cells[3].innerHTML = `<span class="st wait">${cells[3].textContent.trim()} · Low</span>`;
-      }
-
-      row.title = `Click to select ${dateText} in the booking form`;
-      row.addEventListener('click', () => {
-        depSelect.value = dateText;
-        depSelect.dispatchEvent(new Event('change', { bubbles: true }));
-        syncActiveRow();
-        depSelect.focus();
-      });
+    tbody.addEventListener('click', (event) => {
+      const row = event.target.closest('tr[data-slot-id]');
+      if (!row || row.getAttribute('aria-disabled') === 'true') return;
+      depSelect.value = row.dataset.slotId;
+      depSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      syncActiveRow();
+      depSelect.focus();
     });
 
     depSelect.addEventListener('change', syncActiveRow);
@@ -2329,13 +2702,22 @@
      8. REGION PAGES: BOOKING SIDEBAR STACK, MODAL & CALCULATOR
      ======================================================================== */
   function initBookingForm() {
-    const form = $('#bookForm');
+    let form = $('#bookForm');
+    const homeTemplate = $('#bookingFormTemplate');
+    const homeMode = !form && Boolean(homeTemplate);
+    if (homeMode) {
+      form = homeTemplate.content.firstElementChild.cloneNode(true);
+      document.body.append(form);
+    }
     if (!form) return;
 
-    // 1. Setup Sticky Sidebar Stack & Modal Popup for #bookForm
-    const initialPkg = PACKAGES[$('#pk')?.value] || PACKAGES.natlan;
+    const initialOption = $('#pk', form)?.selectedOptions[0];
+    const initialCode = initialOption?.dataset.packageCode;
+    const initialPkg = window.SNE.livePackages?.find((pkg) => pkg.code === initialCode)
+      || PACKAGES[$('#pk', form)?.value]
+      || PACKAGES.natlan;
 
-    const parentCard = form.closest('.card');
+    const parentCard = homeMode ? null : form.closest('.card');
     if (parentCard && parentCard !== form) {
       parentCard.classList.remove('card');
     }
@@ -2351,71 +2733,71 @@
     bookModal.append(bookModalBox);
     document.body.append(bookModal);
 
-    // Card 1: Quick-Booking Launcher
-    const promoCard = el('div', { class: 'card book-launcher-card' }, [
-      el('p', { class: 'about-kicker', text: 'Reserve your slots' }),
-      el('h2', { text: `Ready for ${initialPkg.nation}?` }),
-      el('p', {
-        class: 'lead',
-        style: 'font-size:.92rem;',
-        text: 'Select your departure date, group size, add-ons, and payment plan in one quick step.'
-      }),
-      el('div', { class: 'launcher-price-box' }, [
-        el('span', { class: 'launcher-price-label', text: 'Starting rate' }),
-        el('div', { class: 'price' }, [
-          document.createTextNode(`${peso(initialPkg.base)} `),
-          el('small', { text: '/ person' })
+    if (parentCard) {
+      const promoCard = el('div', { class: 'card book-launcher-card' }, [
+        el('p', { class: 'about-kicker', text: 'Reserve your slots' }),
+        el('h2', { text: `Ready for ${initialPkg.nation}?` }),
+        el('p', {
+          class: 'lead',
+          style: 'font-size:.92rem;',
+          text: 'Select your departure date, group size, add-ons, and payment plan in one quick step.'
+        }),
+        el('div', { class: 'launcher-price-box' }, [
+          el('span', { class: 'launcher-price-label', text: 'Starting rate' }),
+          el('div', { class: 'price' }, [
+            document.createTextNode(`${peso(initialPkg.base)} `),
+            el('small', { text: '/ person' })
+          ])
+        ]),
+        el('ul', { class: 'launcher-perks' }, [
+          el('li', { text: '✓ Live departure slots & instant quote' }),
+          el('li', { text: '✓ Pay in full, ₱5,000 deposit, or split in 3' }),
+          el('li', { text: '✓ GCash, Maya, Card, or bank transfer' })
+        ]),
+        el('button', {
+          type: 'button',
+          class: 'btn block',
+          id: 'openBookingModalBtn',
+          text: 'Book this trip →'
+        }),
+        el('a', {
+          href: 'index.html#inquiry',
+          class: 'btn alt block',
+          style: 'margin-top:.55rem;',
+          text: 'Have questions? Send an inquiry'
+        })
+      ]);
+
+      const directorTipCard = el('div', { class: 'card side-advisory', style: 'margin-top:0;' }, [
+        el('strong', { text: '✦ Director’s Field Note' }),
+        el('p', { text: initialPkg.directorTip })
+      ]);
+
+      const snapshotCard = el('div', { class: 'card region-filler-card' }, [
+        el('h3', { text: 'Trip Snapshot' }),
+        el('dl', { class: 'snapshot-list' }, [
+          el('div', {}, [el('dt', { text: 'Package Code' }), el('dd', { text: initialPkg.code })]),
+          el('div', {}, [el('dt', { text: 'Group Limit' }),  el('dd', { text: 'Up to 20 travelers' })]),
+          el('div', {}, [el('dt', { text: 'Confirmation' }), el('dd', { text: 'Instant slot hold' })]),
+          el('div', {}, [el('dt', { text: 'Support' }),      el('dd', { text: '24/7 Guild Assistance' })])
         ])
-      ]),
-      el('ul', { class: 'launcher-perks' }, [
-        el('li', { text: '✓ Live departure slots & instant quote' }),
-        el('li', { text: '✓ Pay in full, ₱5,000 deposit, or split in 3' }),
-        el('li', { text: '✓ GCash, Maya, Card, or bank proof accepted' })
-      ]),
-      el('button', {
-        type: 'button',
-        class: 'btn block',
-        id: 'openBookingModalBtn',
-        text: 'Book this trip →'
-      }),
-      el('a', {
-        href: 'index.html#inquiry',
-        class: 'btn alt block',
-        style: 'margin-top:.55rem;',
-        text: 'Have questions? Send an inquiry'
-      })
-    ]);
+      ]);
 
-    // Card 2: Director's Field Note
-    const directorTipCard = el('div', { class: 'card side-advisory', style: 'margin-top:0;' }, [
-      el('strong', { text: '✦ Director’s Field Note' }),
-      el('p', { text: initialPkg.directorTip })
-    ]);
-
-    // Card 3: Quick Trip Snapshot
-    const snapshotCard = el('div', { class: 'card region-filler-card' }, [
-      el('h3', { text: 'Trip Snapshot' }),
-      el('dl', { class: 'snapshot-list' }, [
-        el('div', {}, [el('dt', { text: 'Package Code' }), el('dd', { text: initialPkg.code })]),
-        el('div', {}, [el('dt', { text: 'Group Limit' }),  el('dd', { text: 'Up to 20 travelers' })]),
-        el('div', {}, [el('dt', { text: 'Confirmation' }), el('dd', { text: 'Instant slot hold' })]),
-        el('div', {}, [el('dt', { text: 'Support' }),      el('dd', { text: '24/7 Guild Assistance' })])
-      ])
-    ]);
-
-    const sidebarStack = el('div', { class: 'book-sidebar-stack' }, [
-      promoCard,
-      directorTipCard,
-      snapshotCard
-    ]);
-
-    form.parentNode.insertBefore(sidebarStack, form);
+      const sidebarStack = el('div', { class: 'book-sidebar-stack' }, [
+        promoCard,
+        directorTipCard,
+        snapshotCard
+      ]);
+      form.parentNode.insertBefore(sidebarStack, form);
+    }
     bookModalBox.append(form);
 
     const bookingHeading = parentCard ? $('#bk', parentCard) : null;
     if (bookingHeading) bookingHeading.remove();
 
-    const openBookingModal = () => {
+    let lastBookingTrigger = null;
+    const openBookingModal = (trigger) => {
+      lastBookingTrigger = trigger || $('#openBookingModalBtn') || document.activeElement;
       document.body.classList.add('modal-open');
       if (typeof bookModal.showModal === 'function') bookModal.showModal();
       else bookModal.setAttribute('open', '');
@@ -2426,24 +2808,42 @@
       if (typeof bookModal.close === 'function') bookModal.close();
       else bookModal.removeAttribute('open');
       document.body.classList.remove('modal-open');
-      $('#openBookingModalBtn')?.focus();
+      if (lastBookingTrigger && typeof lastBookingTrigger.focus === 'function') lastBookingTrigger.focus();
     };
 
-    $('#openBookingModalBtn').addEventListener('click', openBookingModal);
+    const launcher = $('#openBookingModalBtn');
+    if (launcher) launcher.addEventListener('click', () => openBookingModal(launcher));
     bookModalClose.addEventListener('click', closeBookingModal);
     bookModal.addEventListener('click', (e) => {
       if (e.target === bookModal) closeBookingModal();
     });
     bookModal.addEventListener('close', () => {
       document.body.classList.remove('modal-open');
+      if (lastBookingTrigger && typeof lastBookingTrigger.focus === 'function') lastBookingTrigger.focus();
     });
 
-    $$('a[href="#bookForm"]').forEach((anchor) => {
+    $$('a[href="#bookForm"], a[href="#book"]').forEach((anchor) => {
       anchor.addEventListener('click', (e) => {
         e.preventDefault();
-        openBookingModal();
+        openBookingModal(anchor);
       });
     });
+    const packageList = $('#pkgListWrap');
+    if (packageList) {
+      packageList.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-book-package]');
+        if (!button) return;
+        const key = button.dataset.bookPackage;
+        const option = Array.from(pkSelect.options).find((candidate) =>
+          candidate.value === key || candidate.dataset.packageCode === key
+        );
+        if (option && !option.disabled) {
+          pkSelect.value = option.value;
+          pkSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        openBookingModal(button);
+      });
+    }
 
     // 2. Calculator & Validation Logic
     const pkSelect   = $('#pk');
@@ -2451,17 +2851,139 @@
     const tierSelect = $('#tier');
     const addons     = $$('.check input[type="checkbox"]', form);
     const summary    = $('.sum', form);
+    const passengerFields = $('#passengerInputs', form);
+    let passengerDrafts = [];
 
-    $$('option', depSelect).forEach((option) => {
-      const dep = DEPARTURES.find((d) => d.label === option.value);
-      if (dep) {
-        option.textContent = `${dep.label} · ${dep.slots} left`;
+    function currentPassengerDrafts() {
+      return $$('.sne-passenger-entry', passengerFields).map((fieldset, index) => {
+        const ids = passengerFieldIds(index);
+        return {
+          firstName: $('#' + ids.firstName, fieldset).value,
+          lastName: $('#' + ids.lastName, fieldset).value,
+          dob: $('#' + ids.dob, fieldset).value,
+          idNumber: $('#' + ids.idNumber, fieldset).value,
+          emergencyName: $('#' + ids.emergencyName, fieldset).value,
+          emergencyPhone: $('#' + ids.emergencyPhone, fieldset).value,
+          diet: $('#' + ids.diet, fieldset).value
+        };
+      });
+    }
+
+    function passengerFieldIds(index) {
+      return index === 0
+        ? { firstName: 'gnFirst', lastName: 'gnLast', dob: 'paxDob', idNumber: 'pp', emergencyName: 'ec', emergencyPhone: 'ep', diet: 'diet' }
+        : {
+            firstName: 'paxFirst' + index, lastName: 'paxLast' + index, dob: 'paxDob' + index,
+            idNumber: 'paxId' + index, emergencyName: 'paxEmergencyName' + index,
+            emergencyPhone: 'paxEmergencyPhone' + index, diet: 'paxDiet' + index
+          };
+    }
+
+    function travelerTypes() {
+      const count = (selector, minimum) => {
+        const parsed = toInt($(selector, form).value);
+        return Math.max(minimum, Math.min(MAX_TRAVELERS, Number.isNaN(parsed) ? minimum : parsed));
+      };
+      const types = [];
+      [['adult', count('#ad', 1)], ['child', count('#ch', 0)], ['infant', count('#in', 0)]]
+        .forEach(([type, total]) => {
+          for (let i = 0; i < total && types.length < MAX_TRAVELERS; i++) types.push(type);
+        });
+      return types;
+    }
+
+    function renderPassengerFields() {
+      if (!passengerFields) return;
+      const current = currentPassengerDrafts();
+      if (current.length) passengerDrafts = current;
+      const types = travelerTypes();
+      const makeInput = (id, label, value, type) => {
+        const input = el('input', { id, type });
+        input.value = value || '';
+        if (type === 'date') input.max = window.SNE.helpers.todayIso();
+        return el('div', {}, [el('label', { for: id, text: label }), input]);
+      };
+      passengerFields.replaceChildren(...types.map((type, index) => {
+        const ids = passengerFieldIds(index);
+        const person = passengerDrafts[index] || {};
+        const lead = index === 0;
+        const fieldset = el('fieldset', { class: 'sne-passenger-entry' }, [
+          el('legend', { text: 'Traveler ' + (index + 1) + ' · ' + type[0].toUpperCase() + type.slice(1) }),
+          el('div', { class: 'f2' }, [
+            makeInput(ids.firstName, 'First name (as on ID)', person.firstName, 'text'),
+            makeInput(ids.lastName, 'Last name', person.lastName, 'text')
+          ]),
+          el('div', { class: 'f2' }, [
+            makeInput(ids.dob, 'Date of birth (optional)', person.dob, 'date'),
+            makeInput(ids.idNumber, 'ID or passport number' + (lead ? '' : ' (optional)'), person.idNumber, 'text')
+          ]),
+          el('div', { class: 'f2' }, [
+            makeInput(ids.emergencyName, 'Emergency contact name' + (lead ? '' : ' (optional)'), person.emergencyName, 'text'),
+            makeInput(ids.emergencyPhone, 'Emergency contact number' + (lead ? '' : ' (optional)'), person.emergencyPhone, 'tel')
+          ])
+        ]);
+        if (ids.emergencyPhone) $('#' + ids.emergencyPhone, fieldset).setAttribute('inputmode', 'tel');
+        const diet = el('textarea', { id: ids.diet, rows: '2', maxlength: '200' });
+        diet.value = person.diet || '';
+        fieldset.append(el('label', { for: ids.diet, text: 'Dietary restrictions (optional)' }), diet);
+        return fieldset;
+      }));
+    }
+
+    function collectPassengerDetails() {
+      return $$('.sne-passenger-entry', passengerFields).map((fieldset, index) => {
+        const ids = passengerFieldIds(index);
+        return {
+          firstName: $('#' + ids.firstName, fieldset).value.trim(),
+          lastName: $('#' + ids.lastName, fieldset).value.trim(),
+          dob: $('#' + ids.dob, fieldset).value,
+          idNumber: $('#' + ids.idNumber, fieldset).value.trim(),
+          emergencyName: $('#' + ids.emergencyName, fieldset).value.trim(),
+          emergencyPhone: $('#' + ids.emergencyPhone, fieldset).value.trim(),
+          diet: $('#' + ids.diet, fieldset).value.trim()
+        };
+      });
+    }
+
+    function validateAdditionalPassengers(passengers) {
+      for (let index = 1; index < passengers.length; index++) {
+        const person = passengers[index];
+        const ids = passengerFieldIds(index);
+        const checksForPerson = [
+          [ids.firstName, checks.firstName(person.firstName)],
+          [ids.lastName, checks.lastName(person.lastName)],
+          [ids.dob, person.dob && person.dob > window.SNE.helpers.todayIso() ? 'Date of birth cannot be in the future.' : ''],
+          [ids.idNumber, person.idNumber && !window.SNE.helpers.isValidIdNumber(person.idNumber) ? 'Enter a valid ID or passport number.' : ''],
+          [ids.emergencyName, person.emergencyName && !/^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ.'\- ]*$/.test(person.emergencyName) ? 'Use letters only for the emergency contact name.' : ''],
+          [ids.emergencyPhone, person.emergencyPhone && !window.SNE.helpers.isValidContactPhone(person.emergencyPhone) ? 'Enter a valid emergency contact number.' : ''],
+          [ids.diet, person.diet.length > 200 ? 'Keep dietary notes under 200 characters.' : '']
+        ];
+        const failedCheck = checksForPerson.find(([, message]) => message);
+        if (failedCheck) {
+          showBookingAlert('Traveler ' + (index + 1) + ': ' + failedCheck[1]);
+          $('#' + failedCheck[0], passengerFields).focus();
+          return false;
+        }
       }
-    });
+      return true;
+    }
+
+    renderPassengerFields();
 
     function readState() {
-      const pkg        = PACKAGES[pkSelect.value];
-      const dep        = DEPARTURES.find((d) => d.label === depSelect.value) || DEPARTURES[0];
+      const selectedPackageCode = pkSelect.selectedOptions[0]?.dataset.packageCode;
+      const pkg = window.SNE.livePackages?.find((item) => item.code === selectedPackageCode)
+        || PACKAGES[pkSelect.value];
+      const depOption  = depSelect.selectedOptions[0];
+      const dep        = {
+        slotId: depOption?.dataset.slotId || '',
+        date: depOption?.dataset.date || '',
+        label: depOption?.dataset.label || depOption?.textContent.trim() || 'Select a departure',
+        season: depOption?.dataset.season || 'Regular',
+        slots: Number(depOption?.dataset.slots || 0),
+        fare: depOption && depOption.dataset.fare ? Number(depOption.dataset.fare) : null,
+        bookable: Boolean(depOption && depOption.dataset.bookable === 'true')
+      };
       const adults     = toInt($('#ad').value);
       const children   = toInt($('#ch').value);
       const infants    = toInt($('#in').value);
@@ -2482,6 +3004,7 @@
         infants:   isNaN(infants)  ? 0 : infants,
         tierName:  tierOption.text.replace(/\s*\(.*\)\s*$/, ''),
         tierPrice: Number(tierSelect.value),
+        tier: { '0': 'standard', '1800': 'comfort', '3500': 'premium' }[tierSelect.value] || 'standard',
         addons:    chosenAddons,
         plan:      ($('input[name="plan"]:checked', form) || {}).value || 'full',
         method:    ($('input[name="m"]:checked', form) || {}).value || 'gcash'
@@ -2489,7 +3012,7 @@
     }
 
     function quote(s) {
-      const season      = s.dep.season === 'Peak' ? s.pkg.peak : s.pkg.base;
+      const season      = s.dep.fare === null ? (s.dep.season === 'Peak' ? s.pkg.peak : s.pkg.base) : s.dep.fare;
       const adultFare   = season + s.tierPrice;
       const childFare   = Math.round(adultFare * CHILD_RATE);
       const addonsTotal = s.addons.reduce((sum, a) => sum + a.price, 0);
@@ -2537,8 +3060,14 @@
       summary.append(...rows);
     }
 
-    form.addEventListener('input', renderSummary);
-    form.addEventListener('change', renderSummary);
+    form.addEventListener('input', (event) => {
+      if (['ad', 'ch', 'in'].includes(event.target.id)) renderPassengerFields();
+      renderSummary();
+    });
+    form.addEventListener('change', (event) => {
+      if (['ad', 'ch', 'in'].includes(event.target.id)) renderPassengerFields();
+      renderSummary();
+    });
 
     let validator;
 
@@ -2549,6 +3078,7 @@
         check: () => {
           const s = readState();
           const seatsNeeded = s.adults + s.children;
+          if (!s.dep.slotId || !s.dep.bookable) return 'Choose an open departure from live availability.';
           if (seatsNeeded > s.dep.slots) {
             return `Only ${plural(s.dep.slots, 'seat')} left on ${s.dep.label}, but you need ${seatsNeeded}. Pick another date or reduce travelers.`;
           }
@@ -2557,11 +3087,13 @@
       },
       {
         field: '#ad',
+        deps: ['#ch', '#in'],
         check: (value) => {
           const n = toInt(value);
           if (isNaN(n))          return 'Enter the number of adults (at least 1).';
           if (n < 1)             return 'At least 1 adult must travel.';
           if (n > MAX_TRAVELERS) return `A booking can have up to ${MAX_TRAVELERS} adults. Send an inquiry for larger groups.`;
+          if (n + toInt($('#ch').value || 0) + toInt($('#in').value || 0) > MAX_TRAVELERS) return `A booking can have up to ${MAX_TRAVELERS} travelers.`;
           return '';
         }
       },
@@ -2591,9 +3123,9 @@
         field: '#pp',
         check: (value) => {
           if (!value) return 'Please enter your ID or passport number.';
-          return /^[A-Za-z0-9][A-Za-z0-9 \-]{4,19}$/.test(value)
+          return window.SNE.helpers.isValidIdNumber(value)
             ? ''
-            : 'Use 5–20 letters or numbers (dashes allowed).';
+            : 'Use 4–30 letters or numbers (dashes allowed).';
         }
       },
       {
@@ -2609,60 +3141,98 @@
       {
         field: '#diet',
         check: (value) => (value.length > 200 ? 'Please keep dietary notes under 200 characters.' : '')
-      },
-      {
-        field: '#proof',
-        deps: ['input[name="m"]'],
-        check: (files) => {
-          const needsProof = ($('input[name="m"]:checked', form) || {}).value === 'proof';
-          if (!files.length) return needsProof ? 'Upload your proof of payment (image or PDF).' : '';
-          const file   = files[0];
-          const okType = /^image\//.test(file.type) || file.type === 'application/pdf' || /\.(pdf|jpe?g|png|webp|heic)$/i.test(file.name);
-          if (!okType) return 'Upload an image (JPG, PNG) or a PDF.';
-          if (file.size > MAX_FILE_MB * 1024 * 1024) return `File is too large. The limit is ${MAX_FILE_MB} MB.`;
-          return '';
-        }
       }
     ];
 
+    const showBookingAlert = (message, needsLogin) => {
+      let box = $('.booking-alert', form);
+      if (!box) {
+        box = el('div', { class: 'form-alert booking-alert', role: 'alert', tabindex: '-1' });
+        const submit = $('[type="submit"]', form);
+        submit.parentNode.insertBefore(box, submit);
+      }
+      box.replaceChildren(el('p', { text: message }));
+      if (needsLogin) box.append(el('a', { href: 'index.html#account', class: 'linkbtn', text: 'Sign in or create an account' }));
+      box.focus();
+    };
+
     validator = createValidator(form, rules, () => {
-      const s = readState();
-      const q = quote(s);
+      (async () => {
+        const s = readState();
+        const q = quote(s);
+        const submit = $('[type="submit"]', form);
+        const idleText = submit.textContent;
+        submit.disabled = true;
+        submit.textContent = 'Submitting…';
+        $('.booking-alert', form)?.remove();
 
-      const travelers = [plural(s.adults, 'adult')];
-      if (s.children) travelers.push(plural(s.children, 'child', 'children'));
-      if (s.infants)  travelers.push(plural(s.infants, 'infant'));
+        try {
+          const session = await window.SNE.api.session();
+          if (!session || session.role !== 'customer') {
+            showBookingAlert('Sign in with a customer account before submitting a booking.', true);
+            return;
+          }
 
-      const planNames   = { full: 'Pay in full', deposit: `${peso(DEPOSIT)} deposit`, split: 'Split in 3' };
-      const methodNames = { gcash: 'GCash', maya: 'Maya', card: 'Card', proof: 'Upload proof' };
+          const addonCodes = addons.map((box) => box.checked ? ({
+            a1: 'airport',
+            a2: 'extra-night',
+            a3: 'single-occupancy'
+          })[box.id] : null).filter(Boolean);
+          const passengers = collectPassengerDetails();
+          if (!validateAdditionalPassengers(passengers)) return;
+          const firstName = passengers[0].firstName;
+          const lastName = passengers[0].lastName;
+          const booking = await window.SNE.api.createBooking({
+            packageCode: s.pkg.code,
+            slotId: s.dep.slotId,
+            tier: s.tier,
+            adults: s.adults,
+            children: s.children,
+            infants: s.infants,
+            addons: addonCodes,
+            paymentPlan: s.plan,
+            paymentMethod: s.method,
+            passengers
+          });
 
-      closeBookingModal();
+          closeBookingModal();
+          const travelers = [plural(s.adults, 'adult')];
+          if (s.children) travelers.push(plural(s.children, 'child'));
+          if (s.infants) travelers.push(plural(s.infants, 'infant'));
+          const planNames = { full: 'Pay in full', deposit: `${peso(DEPOSIT)} deposit`, split: 'Split in 3' };
+          const methodNames = { gcash: 'GCash', maya: 'Maya', card: 'Card', bank_transfer: 'Bank transfer' };
 
-      Modal.open({
-        title: 'Reservation received',
-        body: [
-          el('p', { text: `Thank you, ${$('#gnFirst').value.trim()}. Your details passed every check. Here is your booking summary.` }),
-          summaryList([
-            ['Reference',         makeReference()],
-            ['Package',           `${s.pkg.nation}: ${s.pkg.name} (${s.pkg.code})`],
-            ['Departure',         s.dep.label + (s.dep.season === 'Peak' ? ' (peak)' : '')],
-            ['Tier',              s.tierName],
-            ['Travelers',         travelers.join(', ')],
-            ['Add-ons',           s.addons.length ? s.addons.map((a) => a.label).join(', ') : 'None'],
-            ['Total',             peso(q.total)],
-            ['Payment',           `${planNames[s.plan]} via ${methodNames[s.method]}`],
-            ['Due now',           peso(q.dueNow)],
-            ['Balance',           peso(q.balance)],
-            ['Lead guest',        `${$('#gnFirst').value.trim()} ${$('#gnLast').value.trim()}`],
-            ['Emergency contact', `${$('#ec').value.trim()}, ${$('#ep').value.trim()}`]
-          ]),
-          el('p', { class: 'notice sm', text: 'Prototype: no reservation was saved and no payment was taken.' })
-        ],
-        onClose: () => {
-          validator.reset();
-          renderSummary();
+          Modal.open({
+            title: 'Booking created',
+            body: [
+              el('p', { text: `Thank you, ${firstName}. Your booking and passenger details have been saved.` }),
+              summaryList([
+                ['Booking reference', booking.ref],
+                ['Invoice reference', booking.invoice],
+                ['Package', `${s.pkg.nation}: ${s.pkg.name} (${s.pkg.code})`],
+                ['Departure', `${s.dep.label}${s.dep.season === 'Peak' ? ' (peak)' : ''}`],
+                ['Tier', s.tierName],
+                ['Travelers', travelers.join(', ')],
+                ['Add-ons', s.addons.length ? s.addons.map((a) => a.label).join(', ') : 'None'],
+                ['Total', peso(q.total)],
+                ['Payment request', `${planNames[s.plan]} via ${methodNames[s.method]} · ${peso(q.dueNow)}`]
+              ]),
+              el('p', { class: 'notice sm', text: 'No payment is processed online. The selected payment amount is pending agency verification.' }),
+              el('a', { href: 'index.html#my-bookings', class: 'btn', text: 'View my bookings' })
+            ],
+            onClose: () => {
+              validator.reset();
+              renderSummary();
+              if (window.SNE.refreshAvailability) window.SNE.refreshAvailability();
+            }
+          });
+        } catch (err) {
+          showBookingAlert(err.message || 'The booking could not be saved. Please try again.');
+        } finally {
+          submit.disabled = false;
+          submit.textContent = idleText;
         }
-      });
+      })();
     });
 
     renderSummary();
@@ -2674,7 +3244,6 @@
      ======================================================================== */
   // Global
   initScrollCompass();
-  initCompassNavigation();
 
   // Landing Page (index.html)
   initSavedPersistence();
@@ -2707,10 +3276,9 @@
   const UI = window.SNEUI;
   if (!SNE || !UI) return;
 
-  const { $, $$, el, fmtDate } = UI;
+  const { $, $$, el, fmtDate, fmtPeso } = UI;
   const REFRESH_MS = 60000;
   const LOW_SEATS = 3;
-  const DATE_LABEL_RE = /[A-Z][a-z]{2} \d{1,2}, \d{4}/;
 
   /* Region-page package keys (#pk) and homepage nation names -> package codes */
   const PK_TO_CODE = {
@@ -2722,22 +3290,139 @@
     Fontaine: 'FONT-05', Natlan: 'NATL-06', Snezhnaya: 'SNEZ-07'
   };
 
-  /* "Nov 7, 2026" (the region form's option labels) -> "2026-11-07" in Manila time */
-  function labelToIso(label) {
-    const d = new Date(label + ' 12:00 GMT+0800');
-    return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
-  }
+  const FILTER_STYLES = ['Nature', 'Culinary', 'Culture', 'Adventure', 'Leisure', 'Winter'];
 
   function seatText(n) {
     return n + (n === 1 ? ' seat' : ' seats');
+  }
+
+  function budgetBand(price) {
+    return price < 15000 ? 'low' : (price <= 20000 ? 'mid' : 'high');
+  }
+
+  function packageDescription(pkg) {
+    const description = String(pkg.description || '');
+    if (description.startsWith('Tour package:')) return 'Tour package: ' + pkg.name;
+    return description.replace(/\b\d+D\d+N\b/g, pkg.dur);
+  }
+
+  function createHomeCard(pkg) {
+    const savedId = 's-package-' + pkg.code.toLowerCase().replace(/[^a-z0-9_-]/g, '-');
+    const style = FILTER_STYLES.includes(pkg.style) ? pkg.style : 'Adventure';
+    const picture = el('div', { class: 'pic' }, [
+      el('span', { text: pkg.nation }),
+      el('input', { type: 'checkbox', id: savedId, class: 'toggle' }),
+      el('label', {
+        class: 'save',
+        for: savedId,
+        'aria-label': 'Save ' + pkg.nation + ' package',
+        text: '♥'
+      })
+    ]);
+    const tags = el('div', { class: 'tags' }, [
+      el('span', { class: 'tag', text: pkg.dur }),
+      el('span', { class: 'tag', text: style }),
+      el('span', { class: 'tag', text: pkg.code }),
+      el('span', { class: 'tag', text: 'Availability loading' })
+    ]);
+    const price = el('div', { class: 'price' }, [
+      document.createTextNode(fmtPeso(pkg.base) + ' '),
+      el('small', { text: 'per person' })
+    ]);
+    const book = el('button', {
+      type: 'button',
+      class: 'btn sm alt book-now',
+      'data-book-package': pkg.code,
+      text: 'Book'
+    });
+    const body = el('div', { class: 'body' }, [
+      el('h3', { text: pkg.name }),
+      tags,
+      el('p', { text: packageDescription(pkg) || 'Explore this expedition and check live departure availability.' }),
+      el('div', { class: 'buy' }, [
+        price,
+        el('a', { href: 'index.html#inquiry', class: 'btn sm', text: 'Ask about details' }),
+        book
+      ])
+    ]);
+    const card = el('article', {
+      class: 'pkg',
+      'data-package-code': pkg.code,
+      'data-nation': pkg.nation,
+      'data-bud': budgetBand(Number(pkg.base)),
+      'data-dur': pkg.dur,
+      'data-style': style,
+      'data-active': String(Boolean(pkg.active))
+    }, [picture, body]);
+    window.SNE.restoreSavedPackage?.(card);
+    return card;
+  }
+
+  function renderHomePackages(packages) {
+    window.SNE.livePackages = packages;
+    const packageByCode = new Map(packages.map((pkg) => [pkg.code, pkg]));
+    const cardsByCode = new Map();
+    const list = $('#pkgListWrap');
+    $$('.pkg').forEach((card) => {
+      const code = card.dataset.packageCode || NATION_TO_CODE[card.dataset.nation];
+      if (code) {
+        card.dataset.packageCode = code;
+        cardsByCode.set(code, card);
+      }
+    });
+
+    packages.forEach((pkg) => {
+      let card = cardsByCode.get(pkg.code);
+      if (!card && pkg.active && list) {
+        card = createHomeCard(pkg);
+        cardsByCode.set(pkg.code, card);
+      }
+      if (!card) return;
+      const base = Number(pkg.base != null ? pkg.base : pkg.base_price);
+      const body = $('.body', card);
+      const tags = $$('.tag', card);
+      card.dataset.active = String(Boolean(pkg.active));
+      card.dataset.nation = pkg.nation;
+      card.dataset.dur = pkg.dur;
+      card.dataset.bud = budgetBand(base);
+      card.hidden = !pkg.active;
+      if (tags[0]) tags[0].textContent = pkg.dur;
+      if (tags[2]) tags[2].textContent = pkg.code;
+      const heading = $('h3', body);
+      if (heading) heading.textContent = pkg.name;
+      const description = $('p:not(.seats-badge)', body);
+      if (description && pkg.description) description.textContent = packageDescription(pkg);
+      const imageLabel = $('.pic > span', card);
+      if (imageLabel) imageLabel.textContent = pkg.nation;
+      const bookingButton = $('.book-now', card);
+      if (bookingButton) bookingButton.dataset.bookPackage = pkg.code;
+      const price = $('.price', body);
+      if (price && Number.isFinite(base)) {
+        price.replaceChildren(document.createTextNode(fmtPeso(base) + ' '), el('small', { text: 'per person' }));
+      }
+      if (list) list.append(card);
+    });
+    $$('.pkg').forEach((card) => {
+      if (!packageByCode.has(card.dataset.packageCode)) {
+        card.dataset.active = 'false';
+        card.hidden = true;
+      }
+    });
+    const count = packages.filter((pkg) => pkg.active).length;
+    const collapseButton = $('#toggleAllPkgs');
+    if (collapseButton?.getAttribute('aria-expanded') === 'false') {
+      collapseButton.textContent = `Show all ${count} packages`;
+    } else if (collapseButton) {
+      collapseButton.textContent = 'Collapse list';
+    }
   }
 
   /* Maps a slot to a short status used in labels and badges. */
   function describe(slot) {
     if (!slot) return { text: 'not scheduled', ok: false };
     if (slot.isPast) return { text: 'closed', ok: false };
-    if (!slot.packageActive || !slot.active) return { text: 'not open for booking', ok: false };
     if (slot.remaining === 0) return { text: 'sold out', ok: false };
+    if (!slot.packageActive || !slot.active || !slot.bookable) return { text: 'not open for booking', ok: false };
     if (slot.remaining <= LOW_SEATS) return { text: seatText(slot.remaining) + ' left', ok: true, low: true };
     return { text: seatText(slot.remaining) + ' open', ok: true, low: false };
   }
@@ -2745,7 +3430,7 @@
   /* ---------- Homepage: package cards ---------- */
   function renderHomeCards(slots) {
     $$('.pkg').forEach((card) => {
-      const code = NATION_TO_CODE[card.dataset.nation];
+      const code = card.dataset.packageCode || NATION_TO_CODE[card.dataset.nation];
       const body = $('.body', card) || card;
       let badge = $('.seats-badge', card);
       if (!badge) {
@@ -2754,18 +3439,21 @@
       }
 
       const upcoming = slots
-        .filter((s) => s.packageCode === code && !s.isPast && s.packageActive && s.active)
+        .filter((s) => s.packageCode === code && s.bookable)
         .sort((a, b) => a.date.localeCompare(b.date));
       const next = upcoming.find((s) => s.remaining > 0) || upcoming[0];
+      const staleSlotTag = $$('.tag', card).find((tag) => /\d+\s+slots?\s+left/i.test(tag.textContent));
 
       badge.classList.remove('is-low', 'is-soldout');
       if (!next) {
         badge.textContent = 'No open departures right now.';
         badge.classList.add('is-soldout');
+        if (staleSlotTag) staleSlotTag.textContent = 'No open slots';
         return;
       }
       const info = describe(next);
       badge.textContent = 'Next departure ' + fmtDate(next.date) + ' · ' + info.text;
+      if (staleSlotTag) staleSlotTag.textContent = seatText(next.remaining) + ' left';
       if (info.low) badge.classList.add('is-low');
       if (!info.ok) badge.classList.add('is-soldout');
     });
@@ -2777,6 +3465,62 @@
     const dep = document.getElementById('dep');
     if (!pk || !dep) return;
 
+    const packages = window.SNE.livePackages || [];
+    const packageByCode = new Map(packages.map((pkg) => [pkg.code, pkg]));
+    const originalCode = $('.region-hero .tags .tag:nth-child(3)')?.textContent.trim();
+    const pagePackage = packageByCode.get(originalCode);
+    if (pagePackage) {
+      const hero = $('.region-hero');
+      const tags = $$('.region-hero .tags .tag');
+      const base = Number(pagePackage.base);
+      const eyebrow = $('.region-hero .eyebrow');
+      const heading = $('.region-hero h1');
+      const heroPrice = $('.region-hero .price');
+      if (eyebrow) eyebrow.textContent = pagePackage.nation + ' · ' + pagePackage.code;
+      if (heading) heading.textContent = pagePackage.name;
+      if (tags[0]) tags[0].textContent = pagePackage.dur;
+      if (tags[2]) tags[2].textContent = pagePackage.code;
+      if (heroPrice) {
+        heroPrice.replaceChildren(document.createTextNode(fmtPeso(base) + ' '), el('small', { text: 'per person' }));
+      }
+      const launchCard = $('.book-launcher-card');
+      if (launchCard) {
+        const launchHeading = $('h2', launchCard);
+        const launchPrice = $('.launcher-price-box .price', launchCard);
+        if (launchHeading) launchHeading.textContent = 'Ready for ' + pagePackage.nation + '?';
+        if (launchPrice) {
+          launchPrice.replaceChildren(document.createTextNode(fmtPeso(base) + ' '), el('small', { text: '/ person' }));
+        }
+      }
+      const checklistTitle = $('.region-filler-card h3');
+      if (checklistTitle) checklistTitle.textContent = pagePackage.nation + ' Packing Checklist';
+      if (hero) hero.dataset.packageCode = pagePackage.code;
+    }
+
+    const currentValue = pk.value;
+    Array.from(pk.options).forEach((option) => {
+      const code = option.dataset.packageCode || PK_TO_CODE[option.value] || option.value;
+      const pkg = packageByCode.get(code);
+      if (!pkg) {
+        if (PK_TO_CODE[option.value] || option.dataset.packageCode) option.disabled = true;
+        return;
+      }
+      option.dataset.packageCode = pkg.code;
+      option.disabled = !pkg.active;
+      option.textContent = `${pkg.nation} – ${pkg.name} (${fmtPeso(pkg.base)})`;
+    });
+    packages.filter((pkg) => pkg.active).forEach((pkg) => {
+      let option = Array.from(pk.options).find((candidate) => candidate.dataset.packageCode === pkg.code);
+      if (!option) {
+        option = new Option('', pkg.code);
+        option.dataset.packageCode = pkg.code;
+        pk.add(option);
+      }
+      option.disabled = false;
+      option.textContent = `${pkg.nation} – ${pkg.name} (${fmtPeso(pkg.base)})`;
+    });
+    if (Array.from(pk.options).some((option) => option.value === currentValue)) pk.value = currentValue;
+
     let note = $('.sne-live-note', dep.parentElement);
     if (!note) {
       note = el('p', { class: 'sne-live-note', role: 'status' });
@@ -2784,30 +3528,59 @@
     }
 
     function refresh() {
-      const code = PK_TO_CODE[pk.value];
-      const byIso = new Map(slots.filter((s) => s.packageCode === code).map((s) => [s.date, s]));
-      let firstOpen = null;
-
-      Array.from(dep.options).forEach((opt) => {
-        // main.js rewrites these labels once at startup (e.g. "Nov 7, 2026 · 12 left").
-        // Keep only the date part as the stable base label.
-        if (!opt.dataset.baseLabel) {
-          const match = opt.textContent.match(DATE_LABEL_RE);
-          opt.dataset.baseLabel = match ? match[0] : opt.textContent.trim();
-        }
-        const iso = labelToIso(opt.dataset.baseLabel);
-        const slot = iso ? byIso.get(iso) : null;
+      const code = pk.selectedOptions[0]?.dataset.packageCode || PK_TO_CODE[pk.value] || pk.value;
+      const currentId = dep.value;
+      const departures = slots
+        .filter((slot) => slot.packageCode === code)
+        .sort((a, b) => a.date.localeCompare(b.date));
+      const options = departures.map((slot) => {
         const info = describe(slot);
-        const peak = slot && slot.season === 'Peak' ? ' (peak)' : '';
-        opt.disabled = !info.ok;
-        opt.textContent = opt.dataset.baseLabel + peak + ' · ' + info.text;
-        if (info.ok && !firstOpen) firstOpen = opt;
+        const label = fmtDate(slot.date) + (slot.season === 'Peak' ? ' · Peak' : '') + ' · ' + info.text;
+        const option = new Option(label, slot.id);
+        option.disabled = !info.ok;
+        option.dataset.slotId = slot.id;
+        option.dataset.date = slot.date;
+        option.dataset.label = fmtDate(slot.date);
+        option.dataset.season = slot.season || 'Regular';
+        option.dataset.slots = String(slot.remaining || 0);
+        option.dataset.fare = String(slot.fare || 0);
+        option.dataset.bookable = String(Boolean(info.ok));
+        return option;
       });
+      if (!options.length) {
+        const emptyOption = new Option('No departures are scheduled', '');
+        emptyOption.disabled = true;
+        options.push(emptyOption);
+      }
+      dep.replaceChildren(...options);
+      const preferred = options.find((option) => option.value === currentId && !option.disabled);
+      const firstOpen = options.find((option) => !option.disabled && option.value);
+      if (preferred || firstOpen) (preferred || firstOpen).selected = true;
+      const selectedPackage = packageByCode.get(code);
+      const slotsTag = $('.region-hero .tags .tag:nth-child(4)');
+      if (slotsTag && selectedPackage) {
+        const nextOpen = departures.find((slot) => slot.bookable && slot.remaining > 0);
+        slotsTag.textContent = nextOpen ? `${nextOpen.remaining} slots left` : 'No open slots';
+      }
 
-      const current = dep.options[dep.selectedIndex];
-      if (current && current.disabled && firstOpen) {
-        firstOpen.selected = true;
-        dep.dispatchEvent(new Event('change', { bubbles: true }));
+      const table = document.querySelector('.region-hero')
+        && Array.from(document.querySelectorAll('main table')).find((candidate) => /Season/i.test(candidate.textContent));
+      const tbody = table && table.querySelector('tbody');
+      if (tbody) {
+        tbody.replaceChildren(...departures.map((slot) => {
+          const info = describe(slot);
+          const row = el('tr', {
+            'data-slot-id': slot.id,
+            'aria-disabled': String(!info.ok),
+            title: info.ok ? `Select ${fmtDate(slot.date)} as your departure` : info.text
+          }, [
+            el('td', { 'data-date': slot.date, text: fmtDate(slot.date) }),
+            el('td', { text: slot.season || 'Regular' }),
+            el('td', { text: fmtPeso(slot.fare) }),
+            el('td', { text: `${slot.remaining} of ${slot.capacity}` })
+          ]);
+          return row;
+        }));
       }
 
       note.classList.toggle('is-soldout', !firstOpen);
@@ -2821,10 +3594,12 @@
       pk.addEventListener('change', () => applyAll());
     }
     refresh();
+    dep.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
   /* ---------- Loader ---------- */
   let latestSlots = null;
+  let latestPackages = null;
 
   function applyAll() {
     if (!latestSlots) return;
@@ -2834,17 +3609,35 @@
 
   async function load() {
     try {
-      latestSlots = await SNE.api.slots({ upcoming: '0' });
+      const results = await Promise.all([
+        SNE.api.slots({ upcoming: '0' }),
+        SNE.api.packages()
+      ]);
+      latestSlots = results[0];
+      latestPackages = results[1];
+      SNE.liveSlots = latestSlots;
+      renderHomePackages(latestPackages);
       applyAll();
+      if (SNE.applyPackageFilters) SNE.applyPackageFilters();
     } catch (err) {
+      latestSlots = null;
+      SNE.liveSlots = null;
       $$('.seats-badge').forEach((badge) => {
         badge.textContent = 'Live seat counts are unavailable right now.';
         badge.classList.add('is-soldout');
       });
       const note = $('.sne-live-note');
-      if (note) note.textContent = 'Live availability is unavailable right now. Please try again shortly.';
+      const dep = document.getElementById('dep');
+      if (dep) {
+        Array.from(dep.options).forEach((option) => { option.disabled = true; });
+        const status = note || el('p', { class: 'sne-live-note', role: 'status' });
+        status.textContent = 'Live availability is unavailable right now. Please try again shortly.';
+        if (!note) dep.parentElement.append(status);
+      }
     }
   }
+
+  SNE.refreshAvailability = load;
 
   function init() {
     if (!$('.pkg') && !document.getElementById('bookForm')) return;
@@ -2874,6 +3667,72 @@
 
   const { $, setFieldError, clearFieldErrors, showFormAlert, setBusy, toast, errorMessage, rules } = UI;
   const R = rules;
+
+  function syncAccountNav(session) {
+    if (SNE.syncHeaderNavigation) SNE.syncHeaderNavigation(session);
+  }
+
+  function renderHomeGuest(message, session) {
+    syncAccountNav(session || null);
+    $('#homeBookingsGuestMessage').textContent = message || 'Log in to see bookings linked to your traveler account.';
+    $('#homeBookingsGuest').hidden = false;
+    $('#homeBookingsData').hidden = true;
+    $('#homeBookingsError').hidden = true;
+  }
+
+  function renderHomeBookings(session, bookings) {
+    syncAccountNav(session);
+    $('#homeBookingsGuest').hidden = true;
+    $('#homeBookingsError').hidden = true;
+    $('#homeBookingsData').hidden = false;
+    $('#homeBookingCount').textContent = bookings.length + (bookings.length === 1 ? ' reservation on your account.' : ' reservations on your account.');
+
+    const booking = bookings[0];
+    $('#homeBookingEmpty').hidden = Boolean(booking);
+    $('#homeBookingCard').hidden = !booking;
+    if (!booking) return;
+
+    $('#homeBookingPackage').textContent = booking.packageName;
+    $('#homeBookingMeta').textContent = booking.nation + ' · Booking ' + booking.ref;
+    $('#homeBookingInvoice').textContent = booking.invoice;
+    $('#homeBookingDeparture').textContent = UI.fmtDate(booking.departureDate) + (booking.season ? ' · ' + booking.season : '');
+    $('#homeBookingTotal').textContent = UI.fmtPeso(booking.total);
+    $('#homeBookingPaid').textContent = UI.fmtPeso(booking.amountPaid);
+    $('#homeBookingBalance').textContent = UI.fmtPeso(booking.balance);
+    $('#homeBookingBadges').replaceChildren(
+      UI.statusBadge(booking.status),
+      UI.statusBadge(booking.paymentStatus)
+    );
+  }
+
+  async function refreshHomeBookings() {
+    try {
+      const session = await SNE.api.session();
+      if (!session || session.role !== 'customer') {
+        renderHomeGuest(session && session.role === 'director'
+          ? 'Sign in with a traveler account to view customer bookings.'
+          : null, session);
+        return;
+      }
+
+      syncAccountNav(session);
+      const bookings = await SNE.api.bookings();
+      renderHomeBookings(session, bookings);
+    } catch (err) {
+      $('#homeBookingsGuest').hidden = true;
+      $('#homeBookingsData').hidden = true;
+      $('#homeBookingsError').textContent = 'Bookings could not be loaded: ' + errorMessage(err);
+      $('#homeBookingsError').hidden = false;
+    }
+  }
+
+  SNE.syncAccountNav = syncAccountNav;
+  SNE.homeBookings = {
+    refresh: refreshHomeBookings,
+    render: renderHomeBookings,
+    showGuest: renderHomeGuest
+  };
+  SNE.onRoute('home', refreshHomeBookings);
 
   /* Letters, spaces, apostrophes, hyphens and periods only */
   function nameChars(label) {
@@ -2979,14 +3838,16 @@
 
     setBusy(loginSubmit, true, 'Logging in…');
     try {
-      await SNE.api.login({
+      const session = await SNE.api.login({
         email: $('#loginEmail').value.trim(),
         password: $('#loginPassword').value,
         role: 'customer'
       });
-      SNE.go('my-bookings');
+      syncAccountNav(session);
+      SNE.go('');
     } catch (err) {
       showFormAlert(loginAlert, [errorMessage(err)]);
+    } finally {
       setBusy(loginSubmit, false);
     }
   });
@@ -3007,19 +3868,21 @@
 
     setBusy(registerSubmit, true, 'Creating account…');
     try {
-      await SNE.api.register({
+      const session = await SNE.api.register({
         firstName: $('#regFirst').value.trim(),
         lastName: $('#regLast').value.trim(),
         email: $('#regEmail').value.trim(),
         phone: $('#regPhone').value.trim(),
         password: $('#regPassword').value
       });
+      syncAccountNav(session);
       toast('Account created. Welcome to Seven Nations!', 'ok');
-      SNE.go('my-bookings');
+      SNE.go('');
     } catch (err) {
       const mapped = err && err.field && SERVER_FIELD_MAP[err.field];
       if (mapped) setFieldError(document.getElementById(mapped), err.message);
       showFormAlert(registerAlert, [errorMessage(err)]);
+    } finally {
       setBusy(registerSubmit, false);
     }
   });
@@ -3031,16 +3894,211 @@
   });
 
   /* ---------- Init ---------- */
-  function init() {
+  async function init() {
     if (!SNE.config.usingRemote) $('#custDemoHint').hidden = false;
 
-
-    SNE.api.session().then((session) => {
-      if (session && session.role === 'customer') SNE.go('my-bookings');
-    }).catch(() => {});
+    try {
+      const session = await SNE.api.session();
+      syncAccountNav(session);
+      if (session && session.role === 'customer') {
+        SNE.go('');
+      } else if (session && session.role === 'director') {
+        SNE.go('dashboard');
+      } else {
+        renderHomeGuest();
+      }
+    } catch (err) {
+      renderHomeGuest();
+      showFormAlert(loginAlert, [errorMessage(err)]);
+    }
   }
 
   SNE.onRoute('account', init);
+})();
+
+/* ---- traveler-profile.js ---- */
+(function () {
+  'use strict';
+  if (!document.getElementById('view-profile')) return;
+
+  const SNE = window.SNE;
+  const UI = window.SNEUI;
+  if (!SNE || !UI) return;
+
+  const { $, setFieldError, clearFieldErrors, showFormAlert, setBusy, toast, errorMessage, rules: R } = UI;
+  const nameRule = (value) => (/^[\p{L}][\p{L} .'-]*$/u.test(String(value || '').trim()) ? null : 'Enter a valid full name.');
+  const profileRules = {
+    profileName: [R.required('Full name'), R.minLen(2, 'Full name'), R.maxLen(100, 'Full name'), nameRule],
+    profileEmail: [R.required('Email address'), R.email()],
+    profilePhone: [R.phonePH(true)],
+    profileCurrentPassword: [R.required('Current password')]
+  };
+  const passwordRules = {
+    passwordCurrent: [R.required('Current password')],
+    passwordNew: [R.password()],
+    passwordConfirm: [
+      R.required('Password confirmation'),
+      (value) => (value === $('#passwordNew').value ? null : 'Passwords do not match.')
+    ]
+  };
+
+  function validate(form, alert, map) {
+    clearFieldErrors(form);
+    showFormAlert(alert, []);
+    const errors = [];
+    Object.keys(map).forEach((id) => {
+      const input = document.getElementById(id);
+      const message = map[id].map((check) => check(input.type === 'checkbox' ? input.checked : input.value.trim())).find(Boolean);
+      if (message) {
+        setFieldError(input, message);
+        errors.push(message);
+      }
+    });
+    if (errors.length) {
+      showFormAlert(alert, errors);
+      const first = form.querySelector('[aria-invalid="true"]');
+      if (first) first.focus();
+    }
+    return errors;
+  }
+
+  async function loadProfile() {
+    const session = await SNE.api.session();
+    if (!session || session.role !== 'customer') {
+      SNE.go(session && ['director', 'admin'].includes(session.role) ? 'dashboard' : 'account');
+      return;
+    }
+    SNE.syncAccountNav(session);
+    try {
+      const profile = await SNE.api.profile();
+      $('#profileName').value = profile.name || '';
+      $('#profileEmail').value = profile.email || '';
+      $('#profilePhone').value = profile.phone || '';
+      $('#profileCurrentPassword').value = '';
+    } catch (err) {
+      toast('Profile could not be loaded: ' + errorMessage(err), 'bad');
+    }
+  }
+
+  $('#profileForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const alert = $('#profileAlert');
+    if (validate(form, alert, profileRules).length) return;
+    const button = $('#profileSave');
+    setBusy(button, true, 'Saving…');
+    try {
+      const profile = await SNE.api.updateProfile({
+        name: $('#profileName').value.trim(),
+        email: $('#profileEmail').value.trim(),
+        phone: $('#profilePhone').value.trim(),
+        currentPassword: $('#profileCurrentPassword').value
+      });
+      $('#profileCurrentPassword').value = '';
+      SNE.syncAccountNav({ role: 'customer', name: profile.name, email: profile.email });
+      toast('Profile updated.', 'ok');
+    } catch (err) {
+      const fields = { name: 'profileName', email: 'profileEmail', phone: 'profilePhone', currentPassword: 'profileCurrentPassword' };
+      if (err.field && fields[err.field]) setFieldError(document.getElementById(fields[err.field]), err.message);
+      showFormAlert(alert, [errorMessage(err)]);
+    } finally {
+      setBusy(button, false);
+    }
+  });
+
+  $('#passwordNew').addEventListener('input', () => {
+    const confirm = $('#passwordConfirm');
+    if (confirm.value && confirm.getAttribute('aria-invalid') === 'true') {
+      setFieldError(confirm, passwordRules.passwordConfirm.map((check) => check(confirm.value)).find(Boolean));
+    }
+  });
+
+  $('#passwordForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const alert = $('#passwordAlert');
+    if (validate(form, alert, passwordRules).length) return;
+    const button = $('#passwordSave');
+    setBusy(button, true, 'Updating…');
+    try {
+      await SNE.api.changePassword({
+        currentPassword: $('#passwordCurrent').value,
+        newPassword: $('#passwordNew').value
+      });
+      form.reset();
+      toast('Password updated. Use the new password next time you sign in.', 'ok');
+    } catch (err) {
+      const fields = { currentPassword: 'passwordCurrent', newPassword: 'passwordNew' };
+      if (err.field && fields[err.field]) setFieldError(document.getElementById(fields[err.field]), err.message);
+      showFormAlert(alert, [errorMessage(err)]);
+    } finally {
+      setBusy(button, false);
+    }
+  });
+
+  SNE.onRoute('profile', loadProfile);
+})();
+
+/* ---- public-booking-lookup.js ---- */
+(function () {
+  'use strict';
+  if (!document.getElementById('view-booking-lookup')) return;
+
+  const SNE = window.SNE;
+  const UI = window.SNEUI;
+  if (!SNE || !UI) return;
+  const { $, setFieldError, clearFieldErrors, showFormAlert, setBusy, errorMessage, fmtDate, fmtPeso, statusBadge, rules: R } = UI;
+  const form = $('#bookingLookupForm');
+  const alert = $('#bookingLookupAlert');
+  const fields = {
+    lookupReference: [R.required('Booking reference'), R.maxLen(30, 'Booking reference')],
+    lookupEmail: [R.required('Email address'), R.email()]
+  };
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    clearFieldErrors(form);
+    showFormAlert(alert, []);
+    $('#bookingLookupResult').hidden = true;
+    const errors = [];
+    Object.keys(fields).forEach((id) => {
+      const input = document.getElementById(id);
+      const message = fields[id].map((check) => check(input.value.trim())).find(Boolean);
+      if (message) {
+        setFieldError(input, message);
+        errors.push(message);
+      }
+    });
+    if (errors.length) {
+      showFormAlert(alert, errors);
+      const first = form.querySelector('[aria-invalid="true"]');
+      if (first) first.focus();
+      return;
+    }
+
+    const button = $('#lookupSubmit');
+    setBusy(button, true, 'Searching…');
+    try {
+      const booking = await SNE.api.lookupBooking({
+        reference: $('#lookupReference').value.trim().toUpperCase(),
+        email: $('#lookupEmail').value.trim()
+      });
+      $('#lookupPackage').textContent = booking.packageName;
+      $('#lookupTrip').textContent = booking.nation + ' · ' + fmtDate(booking.departureDate);
+      $('#lookupInvoice').textContent = booking.invoice;
+      $('#lookupBadges').replaceChildren(statusBadge(booking.status), statusBadge(booking.paymentStatus));
+      $('#lookupTotal').textContent = fmtPeso(booking.total);
+      $('#lookupPaid').textContent = fmtPeso(booking.amountPaid);
+      $('#lookupBalance').textContent = fmtPeso(booking.balance);
+      $('#lookupDeadline').textContent = fmtDate(booking.deadlines.balanceDue);
+      $('#bookingLookupResult').hidden = false;
+      $('#bookingLookupResult').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } catch (err) {
+      showFormAlert(alert, [errorMessage(err)]);
+    } finally {
+      setBusy(button, false);
+    }
+  });
 })();
 
 /* ---- my-bookings.js ---- */
@@ -3134,6 +4192,15 @@
 
     renderDeadlines(b);
     renderPassengers(b);
+    const passengers = Array.isArray(b.passengers) ? b.passengers : [];
+    const verificationSupported = passengers.every((passenger) => passenger.verificationSupported !== false);
+    const verified = passengers.filter((passenger) => passenger.verificationStatus === 'verified').length;
+    $('#exportManifestBtn').disabled = passengers.length === 0;
+    $('#manifestStatus').textContent = !verificationSupported
+      ? 'Manifest in progress — verification is not tracked by the current database schema.'
+      : (passengers.length && verified === passengers.length
+        ? 'Final manifest ready — all ' + passengers.length + ' passenger records are verified.'
+        : 'Manifest in progress — ' + verified + ' of ' + passengers.length + ' passenger records verified.');
     UI.startCountdowns();
   }
 
@@ -3201,6 +4268,10 @@
     const editable = passengerEditable(b);
 
     b.passengers.forEach((p) => {
+      const verification = p.verificationSupported === false
+        ? [el('span', { class: 'sne-muted sm', text: 'Not tracked by current schema' })]
+        : [statusBadge(p.verificationStatus || 'pending')];
+      if (p.verificationNote) verification.push(el('span', { class: 'sne-muted sm', text: p.verificationNote }));
       const editBtn = el('button', {
         type: 'button',
         class: 'btn alt sm',
@@ -3212,9 +4283,11 @@
       rows.append(el('tr', {}, [
         el('td', { text: p.name || 'Name needed' }),
         el('td', { text: typeLabel(p.type) }),
-        el('td', { text: p.dob ? fmtDate(p.dob) : '—' }),
+        el('td', { text: p.dobSupported === false ? 'Not stored' : (p.dob ? fmtDate(p.dob) : '—') }),
         el('td', { text: p.idNumber || '—' }),
+        el('td', { text: p.diet || '—' }),
         el('td', { text: p.emergencyName ? p.emergencyName + (p.emergencyPhone ? ' · ' + p.emergencyPhone : '') : '—' }),
+        el('td', {}, verification),
         el('td', {}, [editBtn])
       ]));
     });
@@ -3227,6 +4300,17 @@
   /* ---------- Passenger edit dialog ---------- */
   function buildPassengerForm(p) {
     const today = SNE.helpers.todayIso();
+    const identityFields = [];
+    if (p.dobSupported !== false) {
+      identityFields.push(el('div', {}, [
+        el('label', { for: 'paxDob', text: 'Date of birth' }),
+        el('input', { id: 'paxDob', type: 'date', max: today, value: p.dob || '' })
+      ]));
+    }
+    identityFields.push(el('div', {}, [
+      el('label', { for: 'paxId', text: 'ID or passport number' }),
+      el('input', { id: 'paxId', autocomplete: 'off', value: p.idNumber || '' })
+    ]));
     return el('form', { id: 'paxForm', class: 'sne-form', novalidate: true }, [
       el('div', { class: 'form-alert', id: 'paxAlert', tabindex: '-1', role: 'alert', hidden: true }),
       el('div', { class: 'sne-two-col' }, [
@@ -3239,16 +4323,7 @@
           el('input', { id: 'paxLast', autocomplete: 'off', value: nameParts(p).lastName })
         ])
       ]),
-      el('div', { class: 'sne-two-col' }, [
-        el('div', {}, [
-          el('label', { for: 'paxDob', text: 'Date of birth' }),
-          el('input', { id: 'paxDob', type: 'date', max: today, value: p.dob || '' })
-        ]),
-        el('div', {}, [
-          el('label', { for: 'paxId', text: 'ID or passport number' }),
-          el('input', { id: 'paxId', autocomplete: 'off', value: p.idNumber || '' })
-        ])
-      ]),
+      el('div', { class: 'sne-two-col' }, identityFields),
       el('div', { class: 'sne-two-col' }, [
         el('div', {}, [
           el('label', { for: 'paxEcName', text: 'Emergency contact name' }),
@@ -3327,20 +4402,22 @@
     const saveBtn = Array.from(dlg.footer.querySelectorAll('button')).find((b) => b.textContent === 'Save changes');
     setBusy(saveBtn, true, 'Saving…');
     try {
-      await SNE.api.updatePassenger(p.id, {
+      const changes = {
         firstName: $('#paxFirst').value.trim(),
         lastName: $('#paxLast').value.trim(),
-        dob: $('#paxDob').value,
         idNumber: $('#paxId').value.trim(),
         emergencyName: $('#paxEcName').value.trim(),
         emergencyPhone: $('#paxEcPhone').value.trim(),
         diet: $('#paxDiet').value.trim()
-      });
+      };
+      if (p.dobSupported !== false) changes.dob = $('#paxDob').value;
+      await SNE.api.updatePassenger(p.id, changes);
       toast('Passenger record saved.', 'ok');
       dlg.close();
       await openBooking(state.selectedRef);
     } catch (err) {
-      const fieldMap = { firstName: 'paxFirst', lastName: 'paxLast', dob: 'paxDob', idNumber: 'paxId', emergencyName: 'paxEcName', emergencyPhone: 'paxEcPhone' };
+      const fieldMap = { firstName: 'paxFirst', lastName: 'paxLast', idNumber: 'paxId', emergencyName: 'paxEcName', emergencyPhone: 'paxEcPhone' };
+      if (p.dobSupported !== false) fieldMap.dob = 'paxDob';
       if (err.field && fieldMap[err.field]) setFieldError(document.getElementById(fieldMap[err.field]), err.message);
       showFormAlert(alert, [errorMessage(err)]);
       setBusy(saveBtn, false);
@@ -3366,11 +4443,13 @@
   async function init() {
     const session = await SNE.api.session().catch(() => null);
     if (!session || session.role !== 'customer') return goToLogin();
+    SNE.syncAccountNav(session);
 
     $('#welcome').textContent = 'Welcome back, ' + session.name.split(/\s+/)[0] + '. Track your reservations and passenger details here.';
 
     try {
       state.bookings = await SNE.api.bookings();
+      SNE.homeBookings.render(session, state.bookings);
     } catch (err) {
       toast(errorMessage(err), 'bad');
       state.bookings = [];
@@ -3381,9 +4460,8 @@
     if (initial) openBooking(initial.ref);
   }
 
-  $('#bookingsLogout').addEventListener('click', async () => {
-    try { await SNE.api.logout(); } catch (_) { /* session cleared locally regardless */ }
-    SNE.go('account');
+  $('#exportManifestBtn').addEventListener('click', () => {
+    if (state.detail) UI.downloadManifest(state.detail);
   });
 
   SNE.onRoute('my-bookings', init);
@@ -3452,14 +4530,16 @@
 
     setBusy(submit, true, 'Signing in…');
     try {
-      await SNE.api.login({
+      const session = await SNE.api.login({
         email: $('#dirEmail').value.trim(),
         password: $('#dirPassword').value,
         role: 'director'
       });
+      SNE.syncAccountNav(session);
       SNE.go('dashboard');
     } catch (err) {
       showFormAlert(alertBox, [errorMessage(err)]);
+    } finally {
       setBusy(submit, false);
     }
   });
@@ -3467,7 +4547,7 @@
   function init() {
     if (!SNE.config.usingRemote) $('#dirDemoHint').hidden = false;
     SNE.api.session().then((session) => {
-      if (session && session.role === 'director') SNE.go('dashboard');
+      if (session && ['director', 'admin'].includes(session.role)) SNE.go('dashboard');
     }).catch(() => {});
   }
 
@@ -3491,11 +4571,13 @@
   const UI = window.SNEUI;
   if (!SNE || !UI) return;
 
-  const { $, $$, el, fmtDate, fmtPeso, statusBadge, toast, errorMessage, setBusy,
+  const { $, $$, el, fmtDate, fmtDateTime, fmtPeso, statusBadge, toast, errorMessage, setBusy,
           setFieldError, clearFieldErrors, showFormAlert, createDialog, confirmDialog, rules: R } = UI;
 
   const STATUS_OPTIONS = ['pending', 'confirmed', 'cancelled'];
-  const PAYMENT_OPTIONS = ['unpaid', 'deposit', 'paid', 'refunded'];
+  const PAYMENT_OPTIONS = SNE.config.apiBase
+    ? ['unpaid', 'deposit', 'paid']
+    : ['unpaid', 'deposit', 'paid', 'refunded'];
   const DURATION_OPTIONS = ['2D1N', '3D2N', '3D3N', '4D3N', '5D4N', '6D5N'];
   const PASSENGER_TYPES = { adult: 'Adult', child: 'Child', infant: 'Infant' };
 
@@ -3504,9 +4586,11 @@
     inventory: [],
     bookings: [],
     passengers: [],
+    inquiries: [],
     stats: null,
     bookingFilters: { q: '', status: '', nation: '' },
-    passengerQuery: ''
+    passengerQuery: '',
+    inquiryQuery: ''
   };
 
   const dialog = createDialog('');
@@ -3515,18 +4599,20 @@
   /* ---------- Data loading ---------- */
   async function refreshAll() {
     try {
-      const [stats, packages, inventory, bookings, passengers] = await Promise.all([
+      const [stats, packages, inventory, bookings, passengers, inquiries] = await Promise.all([
         SNE.api.stats(),
         SNE.api.packages(),
         SNE.api.inventory(),
         SNE.api.bookings(state.bookingFilters),
-        SNE.api.passengers({ q: state.passengerQuery })
+        SNE.api.passengers({ q: state.passengerQuery }),
+        SNE.api.inquiries()
       ]);
       state.stats = stats;
       state.packages = packages;
       state.inventory = inventory;
       state.bookings = bookings;
       state.passengers = passengers;
+      state.inquiries = inquiries;
       renderAll();
     } catch (err) {
       toast(errorMessage(err), 'bad');
@@ -3590,7 +4676,7 @@
     $('#bqCount').textContent = 'Showing ' + state.bookings.length + ' booking' + (state.bookings.length === 1 ? '' : 's') + '.';
 
     if (!state.bookings.length) {
-      tbody.append(el('tr', {}, [el('td', { colspan: '7', class: 'sne-empty-cell', text: 'No bookings match these filters.' })]));
+      tbody.append(el('tr', {}, [el('td', { colspan: '8', class: 'sne-empty-cell', text: 'No bookings match these filters.' })]));
       return;
     }
 
@@ -3599,6 +4685,8 @@
         (control, previous) => updateBooking(b.ref, { status: control.value }, control, previous));
       const paySel = selectControl(PAYMENT_OPTIONS, b.paymentStatus, 'Payment status for ' + b.ref,
         (control, previous) => updateBooking(b.ref, { paymentStatus: control.value }, control, previous));
+      const manifestBtn = el('button', { type: 'button', class: 'btn alt sm', text: 'View / export' });
+      manifestBtn.addEventListener('click', () => openManifest(b));
 
       tbody.append(el('tr', {}, [
         el('td', {}, [
@@ -3611,9 +4699,57 @@
         el('td', { text: String(b.adults + b.children + b.infants) }),
         el('td', {}, [el('div', { text: fmtPeso(b.total) }), el('span', { class: 'sne-muted sm', text: 'Paid ' + fmtPeso(b.amountPaid) })]),
         el('td', {}, [statusSel]),
-        el('td', {}, [paySel])
+        el('td', {}, [paySel]),
+        el('td', {}, [manifestBtn])
       ]));
     });
+  }
+
+  async function openManifest(bookingSummary) {
+    try {
+      const booking = await SNE.api.booking(bookingSummary.ref);
+      const passengers = Array.isArray(booking.passengers) ? booking.passengers : [];
+      const verificationSupported = passengers.every((passenger) => passenger.verificationSupported !== false);
+      const verified = passengers.filter((passenger) => passenger.verificationStatus === 'verified').length;
+      const summary = el('p', {
+        class: 'notice sm',
+        text: !verificationSupported
+          ? 'Draft manifest: passenger verification is not tracked by the current database schema.'
+          : (passengers.length && verified === passengers.length
+            ? 'Final manifest: all ' + passengers.length + ' records are verified.'
+            : 'Draft manifest: ' + verified + ' of ' + passengers.length + ' records verified. Review all records before departure.')
+      });
+      const headings = ['Traveler', 'Type', 'Date of birth', 'ID / passport', 'Dietary needs', 'Emergency contact', 'Verification'];
+      const head = el('thead', {}, [el('tr', {}, headings.map((label) => el('th', { scope: 'col', text: label })))]);
+      const body = el('tbody', {}, passengers.map((passenger) => {
+        const contact = [passenger.emergencyName, passenger.emergencyPhone].filter(Boolean).join(' · ');
+        return el('tr', {}, [
+          el('td', { text: passenger.name || [passenger.firstName, passenger.lastName].filter(Boolean).join(' ') || 'Name needed' }),
+          el('td', { text: PASSENGER_TYPES[passenger.type] || passenger.type }),
+          el('td', { text: passenger.dobSupported === false ? 'Not stored' : (passenger.dob ? fmtDate(passenger.dob) : '—') }),
+          el('td', { text: passenger.idNumber || '—' }),
+          el('td', { text: passenger.diet || '—' }),
+          el('td', { text: contact || '—' }),
+          el('td', {}, [passenger.verificationSupported === false
+            ? el('span', { class: 'sne-muted sm', text: 'Not tracked' })
+            : statusBadge(passenger.verificationStatus || 'pending')])
+        ]);
+      }));
+      const table = el('table', { class: 'sne-table' }, [head, body]);
+      dialog.setTitle('Passenger manifest · ' + booking.ref);
+      dialog.setBody([
+        el('p', { class: 'sne-muted sm', text: booking.packageName + ' · ' + booking.nation + ' · ' + fmtDate(booking.departureDate) }),
+        summary,
+        el('div', { class: 'sne-table-wrap' }, [table])
+      ]);
+      dialog.setActions([
+        { label: 'Close', class: 'btn alt', onClick: () => dialog.close() },
+        { label: 'Download manifest CSV', class: 'btn', disabled: passengers.length === 0, onClick: () => UI.downloadManifest(booking) }
+      ]);
+      dialog.open();
+    } catch (err) {
+      toast('Manifest could not be loaded: ' + errorMessage(err), 'bad');
+    }
   }
 
   function populateNationFilter() {
@@ -3654,7 +4790,9 @@
         el('td', { text: fmtPeso(p.peak) }),
         el('td', { text: String(open) }),
         el('td', {}, [el('span', { class: 'sne-badge is-' + (p.active ? 'ok' : 'muted'), text: p.active ? 'Open for booking' : 'Closed' })]),
-        el('td', { class: 'sne-actions' }, [editBtn, delBtn])
+        el('td', { class: 'sne-actions' }, [
+          el('div', { class: 'sne-action-group' }, [editBtn, delBtn])
+        ])
       ]));
     });
   }
@@ -3703,7 +4841,9 @@
         el('td', { text: String(s.booked) }),
         el('td', { text: String(s.remaining) }),
         el('td', {}, [badge]),
-        el('td', { class: 'sne-actions' }, [editBtn, delBtn])
+        el('td', { class: 'sne-actions' }, [
+          el('div', { class: 'sne-action-group' }, [editBtn, delBtn])
+        ])
       ]));
     });
   }
@@ -3725,24 +4865,118 @@
     $('#prCount').textContent = 'Showing ' + state.passengers.length + ' record' + (state.passengers.length === 1 ? '' : 's') + '.';
 
     if (!state.passengers.length) {
-      tbody.append(el('tr', {}, [el('td', { colspan: '8', class: 'sne-empty-cell', text: 'No passenger records match this search.' })]));
+      tbody.append(el('tr', {}, [el('td', { colspan: '9', class: 'sne-empty-cell', text: 'No passenger records match this search.' })]));
       return;
     }
 
     state.passengers.forEach((p) => {
       const editBtn = el('button', { type: 'button', class: 'btn alt sm', text: 'Edit', 'aria-label': 'Edit passenger ' + (p.name || p.id) });
+      const reviewBtn = el('button', { type: 'button', class: 'btn alt sm', text: 'Review', 'aria-label': 'Review verification for ' + (p.name || p.id) });
       const delBtn = el('button', { type: 'button', class: 'btn sm sne-danger', text: 'Delete', 'aria-label': 'Delete passenger record ' + (p.name || p.id) });
       editBtn.addEventListener('click', () => openPassengerForm(p));
+      if (p.verificationSupported !== false) reviewBtn.addEventListener('click', () => reviewPassenger(p));
       delBtn.addEventListener('click', () => deletePassenger(p));
+      const verification = p.verificationSupported === false
+        ? [el('span', { class: 'sne-muted sm', text: 'Not tracked by current schema' })]
+        : [statusBadge(p.verificationStatus || 'pending')];
+      if (p.reviewedBy) verification.push(el('span', { class: 'sne-muted sm', text: 'Reviewed by ' + p.reviewedBy }));
+      if (p.reviewedAt) verification.push(el('span', { class: 'sne-muted sm', text: fmtDate(p.reviewedAt) }));
+      if (p.verificationNote) verification.push(el('span', { class: 'sne-muted sm', text: p.verificationNote }));
       tbody.append(el('tr', {}, [
         el('td', { text: p.name || 'Name needed' }),
         el('td', { text: PASSENGER_TYPES[p.type] || p.type }),
         el('td', {}, [el('div', { text: p.bookingRef }), el('span', { class: 'sne-muted sm', text: p.customerName })]),
         el('td', { text: fmtDate(p.departureDate) }),
-        el('td', { text: p.dob ? fmtDate(p.dob) : '—' }),
+        el('td', { text: p.dobSupported === false ? 'Not stored' : (p.dob ? fmtDate(p.dob) : '—') }),
         el('td', { text: p.idNumber || '—' }),
         el('td', { text: p.emergencyName ? p.emergencyName + (p.emergencyPhone ? ' · ' + p.emergencyPhone : '') : '—' }),
-        el('td', { class: 'sne-actions' }, [editBtn, delBtn])
+        el('td', {}, verification),
+        el('td', { class: 'sne-actions' }, [
+          el('div', { class: 'sne-action-group' }, [
+            ...(p.verificationSupported === false ? [] : [reviewBtn]), editBtn, delBtn
+          ])
+        ])
+      ]));
+    });
+  }
+
+  function reviewPassenger(passenger) {
+    const fields = [
+      {
+        name: 'status',
+        label: 'Verification status',
+        type: 'select',
+        options: [
+          ['pending', 'Pending review'],
+          ['verified', 'Verified'],
+          ['needs_review', 'Needs correction']
+        ],
+        default: 'pending',
+        rules: []
+      },
+      {
+        name: 'note',
+        label: 'Review note',
+        type: 'textarea',
+        max: 500,
+        hint: 'Required when you mark a record as needing correction.',
+        rules: [
+          (value) => ($('#f-status').value === 'needs_review' && !String(value).trim()
+            ? 'Explain what needs correction.'
+            : null),
+          (value) => (String(value).length <= 500 ? null : 'Keep the review note under 500 characters.')
+        ]
+      }
+    ];
+    openCrud({
+      title: 'Review passenger · ' + (passenger.name || passenger.bookingRef),
+      fields,
+      values: { status: passenger.verificationStatus || 'pending', note: passenger.verificationNote || '' },
+      submitLabel: 'Save review',
+      onSubmit: async (data) => {
+        await SNE.api.verifyPassenger(passenger.id, data);
+        toast('Passenger verification updated.', 'ok');
+        await refreshAll();
+      }
+    });
+  }
+
+  function renderInquiries() {
+    const tbody = $('#inqRows');
+    const query = state.inquiryQuery.toLowerCase();
+    const inquiries = state.inquiries.filter((inquiry) =>
+      [inquiry.contactName, inquiry.email, inquiry.nation, inquiry.message, inquiry.status]
+        .join(' ')
+        .toLowerCase()
+        .includes(query)
+    );
+    tbody.replaceChildren();
+    $('#inqCount').textContent = 'Showing ' + inquiries.length + ' of ' + state.inquiries.length +
+      ' inquir' + (state.inquiries.length === 1 ? 'y' : 'ies') + '.';
+
+    if (!inquiries.length) {
+      const emptyMessage = state.inquiries.length
+        ? 'No inquiries match your search.'
+        : 'No inquiries have been submitted yet.';
+      tbody.append(el('tr', {}, [
+        el('td', { colspan: '5', class: 'sne-empty-cell', text: emptyMessage })
+      ]));
+      return;
+    }
+
+    inquiries.forEach((inquiry) => {
+      tbody.append(el('tr', {}, [
+        el('td', { text: fmtDateTime(inquiry.submittedAt) }),
+        el('td', { text: inquiry.nation || 'Unknown destination' }),
+        el('td', {}, [
+          el('strong', { text: inquiry.contactName || 'Name not provided' }),
+          el('span', { class: 'sne-muted sm', text: inquiry.email || 'Email not provided' })
+        ]),
+        el('td', {}, [el('div', {
+          class: 'sne-inquiry-message',
+          text: inquiry.message || 'No message provided.'
+        })]),
+        el('td', {}, [statusBadge(inquiry.status || 'new')])
       ]));
     });
   }
@@ -3755,6 +4989,7 @@
     renderPackages();
     renderInventory();
     renderPassengers();
+    renderInquiries();
   }
 
   /* ---------- Generic CRUD form ---------- */
@@ -3920,7 +5155,7 @@
   /* ---------- Slot inventory CRUD ---------- */
   function slotFields(existing) {
     const packageOptions = state.packages.map((p) => [p.code, p.code + ' · ' + p.nation]);
-    return [
+    const fields = [
       { name: 'packageCode', label: 'Package', type: 'select', options: packageOptions, disabled: Boolean(existing), rules: [] },
       { name: 'date', label: 'Departure date', type: 'date', min: SNE.helpers.todayIso(), disabled: Boolean(existing),
         hint: existing ? 'Package and date are fixed once created. Delete and re-add to move a departure.' : '',
@@ -3929,6 +5164,7 @@
       { name: 'capacity', label: 'Seat capacity', type: 'number', min: 1, max: 200, step: 1, rules: [R.integer(1, 200, 'Capacity')] },
       { name: 'active', label: 'Open for booking', type: 'checkbox', default: true, rules: [] }
     ];
+    return SNE.config.apiBase ? fields.filter((field) => field.name !== 'active') : fields;
   }
 
   function openSlotForm(existing) {
@@ -3956,7 +5192,7 @@
   async function deleteSlot(slot) {
     const ok = await confirmDialog({
       title: 'Delete this departure?',
-      message: slot.packageName + ' on ' + fmtDate(slot.date) + '. Use Inactive instead if you only want to pause sales. This cannot be undone.',
+      message: slot.packageName + ' on ' + fmtDate(slot.date) + '. This cannot be undone.',
       confirmLabel: 'Delete departure',
       danger: true
     });
@@ -3972,15 +5208,18 @@
 
   /* ---------- Passenger records CRUD ---------- */
   function passengerFields(p) {
-    return [
+    const fields = [
       { name: 'firstName', label: 'First name (as on ID)', rules: [R.required('First name'), R.minLen(2, 'First name'), R.maxLen(40, 'First name'), (v) => (/^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ.'\- ]*$/.test(String(v || '').trim()) ? null : 'First name should use letters only.')] },
       { name: 'lastName', label: 'Last name', rules: [R.required('Last name'), R.minLen(2, 'Last name'), R.maxLen(40, 'Last name'), (v) => (/^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ.'\- ]*$/.test(String(v || '').trim()) ? null : 'Last name should use letters only.')] },
-      { name: 'dob', label: 'Date of birth', type: 'date', max: SNE.helpers.todayIso(), rules: [(v) => (!v || v <= SNE.helpers.todayIso() ? null : 'Date of birth cannot be in the future.')] },
       { name: 'idNumber', label: 'ID or passport number', rules: [(v) => (!v || /^[A-Za-z0-9-]{4,30}$/.test(v) ? null : 'Use 4 to 30 letters or digits.')] },
       { name: 'emergencyName', label: 'Emergency contact name', rules: [R.maxLen(80, 'Emergency contact name')] },
-      { name: 'emergencyPhone', label: 'Emergency contact number', rules: [(v) => (!v || /^\+?[0-9 ()-]{7,20}$/.test(v) ? null : 'Enter a valid contact number.')] },
+      { name: 'emergencyPhone', label: 'Emergency contact number', rules: [(v) => (!v || /^\+?[0-9 ()-]{7,30}$/.test(v) ? null : 'Enter a valid contact number.')] },
       { name: 'diet', label: 'Dietary needs or medical notes', type: 'textarea', max: 200, rules: [R.maxLen(200, 'Notes')] }
     ];
+    if (p.dobSupported !== false) {
+      fields.splice(2, 0, { name: 'dob', label: 'Date of birth', type: 'date', max: SNE.helpers.todayIso(), rules: [(v) => (!v || v <= SNE.helpers.todayIso() ? null : 'Date of birth cannot be in the future.')] });
+    }
+    return fields;
   }
 
   function openPassengerForm(p) {
@@ -4053,22 +5292,19 @@
       }, 250);
     });
 
-    $$('[data-scroll]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const target = document.getElementById(btn.dataset.scroll);
-        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
+    $('#inqSearch').addEventListener('input', (event) => {
+      state.inquiryQuery = event.target.value.trim().toLowerCase();
+      renderInquiries();
     });
 
     $('#refreshBtn').addEventListener('click', async (event) => {
-      setBusy(event.currentTarget, true, 'Refreshing…');
-      await refreshAll();
-      setBusy(event.currentTarget, false);
-    });
-
-    $('#dashLogout').addEventListener('click', async () => {
-      try { await SNE.api.logout(); } catch (_) { /* local session cleared regardless */ }
-      SNE.go('director-login');
+      const button = event.currentTarget;
+      setBusy(button, true, 'Refreshing…');
+      try {
+        await refreshAll();
+      } finally {
+        setBusy(button, false);
+      }
     });
   }
 
@@ -4076,10 +5312,11 @@
 
   async function init() {
     const session = await SNE.api.session().catch(() => null);
-    if (!session || session.role !== 'director') {
+    if (!session || !['director', 'admin'].includes(session.role)) {
       SNE.go('director-login');
       return;
     }
+    SNE.syncAccountNav(session);
     $('#dashWelcome').textContent = 'Signed in as ' + session.name + '. Live figures for bookings, packages, departures, and travelers.';
     if (!eventsBound) {
       bindEvents();
@@ -4094,5 +5331,5 @@
 /* ---- start router ---- */
 (function () {
   'use strict';
-  window.SNE.startRouter();
+  if (document.querySelector('.portal-view')) window.SNE.startRouter();
 })();
