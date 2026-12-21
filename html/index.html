@@ -6,7 +6,12 @@
   <meta name="theme-color" content="#083b47">
   <title>Seven Nations Expedition – Book your next trip</title>
   <link rel="stylesheet" href="../css/style.css">
-  <script>window.SNE_API_BASE = '..';</script>
+  <script>
+    window.SNE_API_BASE = '..';
+    if (new URLSearchParams(window.location.search).get('portal') === 'director') {
+      document.documentElement.classList.add('director-entry');
+    }
+  </script>
   <script src="../js/main.js" defer></script>
 </head>
 <body>
@@ -33,7 +38,6 @@
         <a href="#packages" data-public-nav>Packages &amp; Bookings</a>
         <a href="#faq" data-public-nav>FAQ and inquiry</a>
         <a href="#booking-lookup" id="bookingLookupNav" data-public-nav>Find a booking</a>
-        <a href="#director-login" data-public-nav>Staff</a>
         <a href="#dashboard" data-director-nav hidden>Dashboard overview</a>
         <a href="#dashboard" data-dashboard-target="dash-bookings" data-director-nav hidden>Bookings</a>
         <a href="#dashboard" data-dashboard-target="dash-packages" data-director-nav hidden>Packages</a>
@@ -874,7 +878,7 @@
           <div class="form-alert" id="directorAlert" tabindex="-1" role="alert" hidden></div>
           <div>
             <label for="dirEmail">Staff email</label>
-            <input id="dirEmail" type="email" autocomplete="username" placeholder="director@sevennations.test" required>
+            <input id="dirEmail" type="email" autocomplete="username" placeholder="director@sevennations.local" required>
           </div>
           <div>
             <label for="dirPassword">Password</label>
