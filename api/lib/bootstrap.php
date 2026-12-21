@@ -152,26 +152,28 @@ function booking_view(PDO $pdo, array $row, bool $withPassengers = false): array
         'deadlines' => ['balanceDue' => $departure->modify('-30 days')->format(DateTimeInterface::ATOM), 'passengerLockAt' => $departure->modify('-7 days')->format(DateTimeInterface::ATOM)],
     ];
     if ($withPassengers) {
-        $stmt = $pdo->prepare('SELECT passenger_id, full_name, id_passport,
-            dietary_req, emergency_contact
-            FROM passengers WHERE booking_id = ? ORDER BY passenger_id');
+        $stmt = $pdo->prepare('SELECT pax.passenger_id, pax.full_name, pax.passenger_type,
+            pax.birthdate, pax.id_passport, pax.dietary_req, pax.emergency_contact,
+            pax.emergency_phone, pax.verification_status, pax.verification_note,
+            pax.reviewed_at, reviewer.username AS reviewer_name
+            FROM passengers pax
+            LEFT JOIN users reviewer ON reviewer.admin_id = pax.reviewed_by
+            WHERE pax.booking_id = ? ORDER BY pax.passenger_id');
         $stmt->execute([$row['booking_id']]);
-        $types = array_merge(
-            array_fill(0, (int)$row['num_adults'], 'adult'),
-            array_fill(0, (int)$row['num_children'], 'child'),
-            array_fill(0, (int)$row['num_infants'], 'infant')
-        );
         $view['passengers'] = [];
-        foreach ($stmt->fetchAll() as $index => $p) {
+        foreach ($stmt->fetchAll() as $p) {
             $contact = split_emergency_contact($p['emergency_contact']);
             $firstName = strtok($p['full_name'], ' ') ?: '';
             $view['passengers'][] = [
                 'id' => (string)$p['passenger_id'], 'name' => $p['full_name'], 'firstName' => $firstName,
                 'lastName' => trim(substr($p['full_name'], strlen($firstName))),
-                'type' => $types[$index] ?? 'adult', 'dob' => null, 'idNumber' => $p['id_passport'],
+                'type' => $p['passenger_type'], 'dob' => $p['birthdate'], 'idNumber' => $p['id_passport'],
                 'diet' => $p['dietary_req'], 'emergencyName' => $contact[0] ?? '',
-                'emergencyPhone' => $contact[1] ?? '', 'verificationStatus' => 'pending',
-                'verificationNote' => '', 'dobSupported' => false, 'verificationSupported' => false,
+                'emergencyPhone' => $p['emergency_phone'] ?: ($contact[1] ?? ''),
+                'verificationStatus' => $p['verification_status'],
+                'verificationNote' => $p['verification_note'] ?? '',
+                'reviewedAt' => $p['reviewed_at'], 'reviewedBy' => $p['reviewer_name'],
+                'dobSupported' => true, 'verificationSupported' => true,
             ];
         }
     }

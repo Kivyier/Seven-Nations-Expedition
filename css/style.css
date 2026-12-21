@@ -2237,6 +2237,9 @@ body.modal-open { overflow: hidden; }
 .sne-table td .sm, .sne-table td small { display: block; }
 .sne-table .sne-muted.sm { font-size: .8rem; }
 .sne-empty-cell { text-align: center; color: var(--mute); padding: 1.5rem !important; }
+.sne-inquiry-message { max-width: 32rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sne-passenger-entry { min-width: 0; margin: .75rem 0; padding: .8rem; border: 1px solid var(--line); border-radius: var(--r); }
+.sne-passenger-entry legend { padding: 0 .35rem; color: var(--deep); font-weight: 700; }
 .sne-actions { min-width: 142px; white-space: nowrap; }
 .sne-action-group { display: flex; align-items: center; flex-wrap: nowrap; gap: .55rem; }
 .sne-action-group .btn { flex: 0 0 auto; }

@@ -287,13 +287,22 @@ CREATE TABLE `passengers` (
   `passenger_id` int unsigned NOT NULL AUTO_INCREMENT,
   `booking_id` int unsigned NOT NULL,
   `full_name` varchar(100) NOT NULL,
+  `passenger_type` enum('adult','child','infant') NOT NULL,
+  `birthdate` date DEFAULT NULL,
   `id_passport` varchar(50) DEFAULT NULL,
   `dietary_req` varchar(255) DEFAULT NULL,
   `emergency_contact` varchar(255) DEFAULT NULL,
+  `emergency_phone` varchar(30) DEFAULT NULL,
+  `verification_status` enum('pending','verified','needs_review') NOT NULL DEFAULT 'pending',
+  `verification_note` varchar(500) DEFAULT NULL,
+  `reviewed_at` datetime DEFAULT NULL,
+  `reviewed_by` int unsigned DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`passenger_id`),
   KEY `idx_passengers_booking` (`booking_id`),
+  KEY `idx_passengers_reviewer` (`reviewed_by`),
+  CONSTRAINT `fk_passengers_reviewer` FOREIGN KEY (`reviewed_by`) REFERENCES `users` (`admin_id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `fk_passengers_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`booking_id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -304,7 +313,8 @@ CREATE TABLE `passengers` (
 
 LOCK TABLES `passengers` WRITE;
 /*!40000 ALTER TABLE `passengers` DISABLE KEYS */;
-INSERT INTO `passengers` VALUES (1,1,'Demo Customer','DEMO12345',NULL,'Emergency Contact, 09179876543','2026-12-21 10:42:05','2026-12-21 10:42:05');
+INSERT INTO `passengers` (`passenger_id`,`booking_id`,`full_name`,`passenger_type`,`birthdate`,`id_passport`,`dietary_req`,`emergency_contact`,`emergency_phone`,`verification_status`,`verification_note`,`reviewed_at`,`reviewed_by`,`created_at`,`updated_at`)
+VALUES (1,1,'Demo Customer','adult',NULL,'DEMO12345',NULL,'Emergency Contact, 09179876543',NULL,'pending',NULL,NULL,NULL,'2026-12-21 10:42:05','2026-12-21 10:42:05');
 /*!40000 ALTER TABLE `passengers` ENABLE KEYS */;
 UNLOCK TABLES;
 
