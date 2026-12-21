@@ -525,6 +525,13 @@
     return { id: inquiry.id, status: inquiry.status };
   };
 
+  handlers.inquiries = (ctx) => {
+    requireRole(ctx, 'director');
+    return (Array.isArray(ctx.db.inquiries) ? ctx.db.inquiries : [])
+      .slice()
+      .sort((a, b) => String(b.submittedAt || '').localeCompare(String(a.submittedAt || '')));
+  };
+
   handlers.slots = (ctx) => {
     let list = ctx.db.slots.map((s) => slotView(ctx.db, s));
     if (ctx.query.packageCode) list = list.filter((s) => s.packageCode === ctx.query.packageCode);
@@ -590,7 +597,6 @@
       createdAt: new Date().toISOString()
     };
     booking.invoice = 'INV-' + compactDate(slot.date) + '-' + booking.ref.slice(3);
-    ctx.db.bookings.push(booking);
 
     const people = Array.isArray(body.passengers) ? body.passengers.map((p) => {
       const legacy = splitName(p && p.name);
@@ -604,13 +610,26 @@
         diet: String((p && p.diet) || '').trim()
       };
     }) : [];
+    if (people.length !== adults + children + infants) {
+      fail(422, 'Enter details for every traveler.', 'passengers');
+    }
+    people.forEach((person, index) => {
+      person.firstName = checkPersonName(person.firstName, 'Traveler ' + (index + 1) + ' first name', 'passengers');
+      person.lastName = checkPersonName(person.lastName, 'Traveler ' + (index + 1) + ' last name', 'passengers');
+      if (person.dob && (!ISO_DATE_RE.test(person.dob) || person.dob > todayIso())) {
+        fail(422, 'Enter a valid date of birth that is not in the future.', 'passengers');
+      }
+      if (person.idNumber && !ID_RE.test(person.idNumber)) fail(422, 'Enter a valid ID or passport number.', 'passengers');
+      if (person.emergencyName && !NAME_CHARS_RE.test(person.emergencyName)) fail(422, 'Enter a valid emergency contact name.', 'passengers');
+      if (person.emergencyPhone && !PHONE_RE.test(person.emergencyPhone)) fail(422, 'Enter a valid emergency contact number.', 'passengers');
+      if (person.diet.length > 200) fail(422, 'Keep dietary notes under 200 characters.', 'passengers');
+    });
     const lead = people[0] || {};
-    lead.firstName = checkPersonName(lead.firstName, 'First name', 'firstName');
-    lead.lastName = checkPersonName(lead.lastName, 'Last name', 'lastName');
     if (!ID_RE.test(lead.idNumber || '')) fail(422, 'Enter a valid ID or passport number.', 'idNumber');
     lead.emergencyName = checkPersonName(lead.emergencyName, 'Emergency contact name', 'emergencyName');
     if (!PHONE_RE.test(lead.emergencyPhone || '')) fail(422, 'Enter a valid emergency contact number.', 'emergencyPhone');
     if (lead.diet.length > 200) fail(422, 'Keep dietary notes under 200 characters.', 'diet');
+    ctx.db.bookings.push(booking);
     makePassengers(ctx.db, booking, people);
     ctx.dirty = true;
     return bookingView(ctx.db, booking, true);
@@ -896,6 +915,7 @@
     ['GET',    /^\/account\/profile$/,      handlers.profile],
     ['PATCH',  /^\/account\/profile$/,     handlers.updateProfile],
     ['PATCH',  /^\/account\/password$/,    handlers.changePassword],
+    ['GET',    /^\/inquiries$/,             handlers.inquiries],
     ['POST',   /^\/inquiries$/,             handlers.createInquiry],
     ['POST',   /^\/bookings\/lookup$/,      handlers.lookupBooking],
     ['GET',    /^\/packages$/,              handlers.packages],
@@ -981,6 +1001,7 @@
     profile: () => call('GET', '/account/profile'),
     updateProfile: (data) => call('PATCH', '/account/profile', data),
     changePassword: (data) => call('PATCH', '/account/password', data),
+    inquiries: () => call('GET', '/inquiries'),
     createInquiry: (data) => call('POST', '/inquiries', data),
 
     packages: () => call('GET', '/packages'),
@@ -1072,13 +1093,16 @@
   const STATUS_LABELS = {
     pending: 'Pending', confirmed: 'Confirmed', cancelled: 'Cancelled',
     unpaid: 'Unpaid', deposit: 'Deposit paid', paid: 'Paid in full', refunded: 'Refunded',
-    verified: 'Verified', needs_review: 'Needs correction'
+    verified: 'Verified', needs_review: 'Needs correction',
+    new: 'New', contacted: 'Contacted', in_progress: 'In progress',
+    resolved: 'Resolved', closed: 'Closed'
   };
 
   function statusBadge(value) {
     const tone = {
-      confirmed: 'ok', paid: 'ok', verified: 'ok',
-      pending: 'warn', deposit: 'warn', unpaid: 'warn',
+      confirmed: 'ok', paid: 'ok', verified: 'ok', resolved: 'ok',
+      pending: 'warn', deposit: 'warn', unpaid: 'warn', new: 'warn',
+      contacted: 'warn', in_progress: 'warn',
       cancelled: 'bad', needs_review: 'bad', refunded: 'muted'
     }[value] || 'muted';
     return el('span', { class: 'sne-badge is-' + tone, text: STATUS_LABELS[value] || value });
@@ -1364,7 +1388,8 @@
   /* ---------- Portal router: one page, hash routes ---------- */
   const PORTAL_ROUTES = ['account', 'profile', 'booking-lookup', 'my-bookings', 'director-login', 'dashboard'];
   const DIRECTOR_ROUTES = ['director-login', 'dashboard'];
-  const isDirectorPortal = new URLSearchParams(window.location.search).get('portal') === 'director';
+  const isDirectorPortal = new URLSearchParams(window.location.search).get('portal') === 'director' ||
+    /\/director\/?$/.test(window.location.pathname);
   const PORTAL_TITLES = {
     'account': 'Log in',
     'profile': 'Your profile',
@@ -2783,6 +2808,124 @@
     const tierSelect = $('#tier');
     const addons     = $$('.check input[type="checkbox"]', form);
     const summary    = $('.sum', form);
+    const passengerFields = $('#passengerInputs', form);
+    let passengerDrafts = [];
+
+    function currentPassengerDrafts() {
+      return $$('.sne-passenger-entry', passengerFields).map((fieldset, index) => {
+        const ids = passengerFieldIds(index);
+        return {
+          firstName: $('#' + ids.firstName, fieldset).value,
+          lastName: $('#' + ids.lastName, fieldset).value,
+          dob: $('#' + ids.dob, fieldset).value,
+          idNumber: $('#' + ids.idNumber, fieldset).value,
+          emergencyName: $('#' + ids.emergencyName, fieldset).value,
+          emergencyPhone: $('#' + ids.emergencyPhone, fieldset).value,
+          diet: $('#' + ids.diet, fieldset).value
+        };
+      });
+    }
+
+    function passengerFieldIds(index) {
+      return index === 0
+        ? { firstName: 'gnFirst', lastName: 'gnLast', dob: 'paxDob', idNumber: 'pp', emergencyName: 'ec', emergencyPhone: 'ep', diet: 'diet' }
+        : {
+            firstName: 'paxFirst' + index, lastName: 'paxLast' + index, dob: 'paxDob' + index,
+            idNumber: 'paxId' + index, emergencyName: 'paxEmergencyName' + index,
+            emergencyPhone: 'paxEmergencyPhone' + index, diet: 'paxDiet' + index
+          };
+    }
+
+    function travelerTypes() {
+      const count = (selector, minimum) => {
+        const parsed = toInt($(selector, form).value);
+        return Math.max(minimum, Math.min(MAX_TRAVELERS, Number.isNaN(parsed) ? minimum : parsed));
+      };
+      const types = [];
+      [['adult', count('#ad', 1)], ['child', count('#ch', 0)], ['infant', count('#in', 0)]]
+        .forEach(([type, total]) => {
+          for (let i = 0; i < total && types.length < MAX_TRAVELERS; i++) types.push(type);
+        });
+      return types;
+    }
+
+    function renderPassengerFields() {
+      if (!passengerFields) return;
+      const current = currentPassengerDrafts();
+      if (current.length) passengerDrafts = current;
+      const types = travelerTypes();
+      const makeInput = (id, label, value, type) => {
+        const input = el('input', { id, type });
+        input.value = value || '';
+        if (type === 'date') input.max = window.SNE.helpers.todayIso();
+        return el('div', {}, [el('label', { for: id, text: label }), input]);
+      };
+      passengerFields.replaceChildren(...types.map((type, index) => {
+        const ids = passengerFieldIds(index);
+        const person = passengerDrafts[index] || {};
+        const lead = index === 0;
+        const fieldset = el('fieldset', { class: 'sne-passenger-entry' }, [
+          el('legend', { text: 'Traveler ' + (index + 1) + ' · ' + type[0].toUpperCase() + type.slice(1) }),
+          el('div', { class: 'f2' }, [
+            makeInput(ids.firstName, 'First name (as on ID)', person.firstName, 'text'),
+            makeInput(ids.lastName, 'Last name', person.lastName, 'text')
+          ]),
+          el('div', { class: 'f2' }, [
+            makeInput(ids.dob, 'Date of birth (optional)', person.dob, 'date'),
+            makeInput(ids.idNumber, 'ID or passport number' + (lead ? '' : ' (optional)'), person.idNumber, 'text')
+          ]),
+          el('div', { class: 'f2' }, [
+            makeInput(ids.emergencyName, 'Emergency contact name' + (lead ? '' : ' (optional)'), person.emergencyName, 'text'),
+            makeInput(ids.emergencyPhone, 'Emergency contact number' + (lead ? '' : ' (optional)'), person.emergencyPhone, 'tel')
+          ])
+        ]);
+        if (ids.emergencyPhone) $('#' + ids.emergencyPhone, fieldset).setAttribute('inputmode', 'tel');
+        const diet = el('textarea', { id: ids.diet, rows: '2', maxlength: '200' });
+        diet.value = person.diet || '';
+        fieldset.append(el('label', { for: ids.diet, text: 'Dietary restrictions (optional)' }), diet);
+        return fieldset;
+      }));
+    }
+
+    function collectPassengerDetails() {
+      return $$('.sne-passenger-entry', passengerFields).map((fieldset, index) => {
+        const ids = passengerFieldIds(index);
+        return {
+          firstName: $('#' + ids.firstName, fieldset).value.trim(),
+          lastName: $('#' + ids.lastName, fieldset).value.trim(),
+          dob: $('#' + ids.dob, fieldset).value,
+          idNumber: $('#' + ids.idNumber, fieldset).value.trim(),
+          emergencyName: $('#' + ids.emergencyName, fieldset).value.trim(),
+          emergencyPhone: $('#' + ids.emergencyPhone, fieldset).value.trim(),
+          diet: $('#' + ids.diet, fieldset).value.trim()
+        };
+      });
+    }
+
+    function validateAdditionalPassengers(passengers) {
+      for (let index = 1; index < passengers.length; index++) {
+        const person = passengers[index];
+        const ids = passengerFieldIds(index);
+        const checksForPerson = [
+          [ids.firstName, checks.firstName(person.firstName)],
+          [ids.lastName, checks.lastName(person.lastName)],
+          [ids.dob, person.dob && person.dob > window.SNE.helpers.todayIso() ? 'Date of birth cannot be in the future.' : ''],
+          [ids.idNumber, person.idNumber && !ID_RE.test(person.idNumber) ? 'Enter a valid ID or passport number.' : ''],
+          [ids.emergencyName, person.emergencyName && !/^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ.'\- ]*$/.test(person.emergencyName) ? 'Use letters only for the emergency contact name.' : ''],
+          [ids.emergencyPhone, person.emergencyPhone && !PHONE_RE.test(person.emergencyPhone) ? 'Enter a valid emergency contact number.' : ''],
+          [ids.diet, person.diet.length > 200 ? 'Keep dietary notes under 200 characters.' : '']
+        ];
+        const failedCheck = checksForPerson.find(([, message]) => message);
+        if (failedCheck) {
+          showBookingAlert('Traveler ' + (index + 1) + ': ' + failedCheck[1]);
+          $('#' + failedCheck[0], passengerFields).focus();
+          return false;
+        }
+      }
+      return true;
+    }
+
+    renderPassengerFields();
 
     function readState() {
       const pkg        = PACKAGES[pkSelect.value];
@@ -2872,8 +3015,14 @@
       summary.append(...rows);
     }
 
-    form.addEventListener('input', renderSummary);
-    form.addEventListener('change', renderSummary);
+    form.addEventListener('input', (event) => {
+      if (['ad', 'ch', 'in'].includes(event.target.id)) renderPassengerFields();
+      renderSummary();
+    });
+    form.addEventListener('change', (event) => {
+      if (['ad', 'ch', 'in'].includes(event.target.id)) renderPassengerFields();
+      renderSummary();
+    });
 
     let validator;
 
@@ -2929,9 +3078,9 @@
         field: '#pp',
         check: (value) => {
           if (!value) return 'Please enter your ID or passport number.';
-          return /^[A-Za-z0-9][A-Za-z0-9 \-]{4,19}$/.test(value)
+          return ID_RE.test(value)
             ? ''
-            : 'Use 5–20 letters or numbers (dashes allowed).';
+            : 'Use 4–30 letters or numbers (dashes allowed).';
         }
       },
       {
@@ -2984,8 +3133,10 @@
             a2: 'extra-night',
             a3: 'single-occupancy'
           })[box.id] : null).filter(Boolean);
-          const firstName = $('#gnFirst').value.trim();
-          const lastName = $('#gnLast').value.trim();
+          const passengers = collectPassengerDetails();
+          if (!validateAdditionalPassengers(passengers)) return;
+          const firstName = passengers[0].firstName;
+          const lastName = passengers[0].lastName;
           const booking = await window.SNE.api.createBooking({
             packageCode: s.pkg.code,
             slotId: s.dep.slotId,
@@ -2996,14 +3147,7 @@
             addons: addonCodes,
             paymentPlan: s.plan,
             paymentMethod: s.method,
-            passengers: [{
-              firstName,
-              lastName,
-              idNumber: $('#pp').value.trim(),
-              emergencyName: $('#ec').value.trim(),
-              emergencyPhone: $('#ep').value.trim(),
-              diet: $('#diet').value.trim()
-            }]
+            passengers
           });
 
           closeBookingModal();
@@ -4219,7 +4363,7 @@
   const UI = window.SNEUI;
   if (!SNE || !UI) return;
 
-  const { $, $$, el, fmtDate, fmtPeso, statusBadge, toast, errorMessage, setBusy,
+  const { $, $$, el, fmtDate, fmtDateTime, fmtPeso, statusBadge, toast, errorMessage, setBusy,
           setFieldError, clearFieldErrors, showFormAlert, createDialog, confirmDialog, rules: R } = UI;
 
   const STATUS_OPTIONS = ['pending', 'confirmed', 'cancelled'];
@@ -4234,9 +4378,11 @@
     inventory: [],
     bookings: [],
     passengers: [],
+    inquiries: [],
     stats: null,
     bookingFilters: { q: '', status: '', nation: '' },
-    passengerQuery: ''
+    passengerQuery: '',
+    inquiryQuery: ''
   };
 
   const dialog = createDialog('');
@@ -4245,18 +4391,20 @@
   /* ---------- Data loading ---------- */
   async function refreshAll() {
     try {
-      const [stats, packages, inventory, bookings, passengers] = await Promise.all([
+      const [stats, packages, inventory, bookings, passengers, inquiries] = await Promise.all([
         SNE.api.stats(),
         SNE.api.packages(),
         SNE.api.inventory(),
         SNE.api.bookings(state.bookingFilters),
-        SNE.api.passengers({ q: state.passengerQuery })
+        SNE.api.passengers({ q: state.passengerQuery }),
+        SNE.api.inquiries()
       ]);
       state.stats = stats;
       state.packages = packages;
       state.inventory = inventory;
       state.bookings = bookings;
       state.passengers = passengers;
+      state.inquiries = inquiries;
       renderAll();
     } catch (err) {
       toast(errorMessage(err), 'bad');
@@ -4585,6 +4733,46 @@
     });
   }
 
+  function renderInquiries() {
+    const tbody = $('#inqRows');
+    const query = state.inquiryQuery.toLowerCase();
+    const inquiries = state.inquiries.filter((inquiry) =>
+      [inquiry.contactName, inquiry.email, inquiry.nation, inquiry.message, inquiry.status]
+        .join(' ')
+        .toLowerCase()
+        .includes(query)
+    );
+    tbody.replaceChildren();
+    $('#inqCount').textContent = 'Showing ' + inquiries.length + ' of ' + state.inquiries.length +
+      ' inquir' + (state.inquiries.length === 1 ? 'y' : 'ies') + '.';
+
+    if (!inquiries.length) {
+      const emptyMessage = state.inquiries.length
+        ? 'No inquiries match your search.'
+        : 'No inquiries have been submitted yet.';
+      tbody.append(el('tr', {}, [
+        el('td', { colspan: '5', class: 'sne-empty-cell', text: emptyMessage })
+      ]));
+      return;
+    }
+
+    inquiries.forEach((inquiry) => {
+      tbody.append(el('tr', {}, [
+        el('td', { text: fmtDateTime(inquiry.submittedAt) }),
+        el('td', { text: inquiry.nation || 'Unknown destination' }),
+        el('td', {}, [
+          el('strong', { text: inquiry.contactName || 'Name not provided' }),
+          el('span', { class: 'sne-muted sm', text: inquiry.email || 'Email not provided' })
+        ]),
+        el('td', {}, [el('div', {
+          class: 'sne-inquiry-message',
+          text: inquiry.message || 'No message provided.'
+        })]),
+        el('td', {}, [statusBadge(inquiry.status || 'new')])
+      ]));
+    });
+  }
+
   function renderAll() {
     renderKpis();
     populateNationFilter();
@@ -4593,6 +4781,7 @@
     renderPackages();
     renderInventory();
     renderPassengers();
+    renderInquiries();
   }
 
   /* ---------- Generic CRUD form ---------- */
@@ -4816,7 +5005,7 @@
       { name: 'lastName', label: 'Last name', rules: [R.required('Last name'), R.minLen(2, 'Last name'), R.maxLen(40, 'Last name'), (v) => (/^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ.'\- ]*$/.test(String(v || '').trim()) ? null : 'Last name should use letters only.')] },
       { name: 'idNumber', label: 'ID or passport number', rules: [(v) => (!v || /^[A-Za-z0-9-]{4,30}$/.test(v) ? null : 'Use 4 to 30 letters or digits.')] },
       { name: 'emergencyName', label: 'Emergency contact name', rules: [R.maxLen(80, 'Emergency contact name')] },
-      { name: 'emergencyPhone', label: 'Emergency contact number', rules: [(v) => (!v || /^\+?[0-9 ()-]{7,20}$/.test(v) ? null : 'Enter a valid contact number.')] },
+      { name: 'emergencyPhone', label: 'Emergency contact number', rules: [(v) => (!v || /^\+?[0-9 ()-]{7,30}$/.test(v) ? null : 'Enter a valid contact number.')] },
       { name: 'diet', label: 'Dietary needs or medical notes', type: 'textarea', max: 200, rules: [R.maxLen(200, 'Notes')] }
     ];
     if (p.dobSupported !== false) {
@@ -4893,6 +5082,11 @@
         state.passengerQuery = value;
         refreshPassengers();
       }, 250);
+    });
+
+    $('#inqSearch').addEventListener('input', (event) => {
+      state.inquiryQuery = event.target.value.trim().toLowerCase();
+      renderInquiries();
     });
 
     $('#refreshBtn').addEventListener('click', async (event) => {

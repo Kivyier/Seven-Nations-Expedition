@@ -8,7 +8,8 @@
   <link rel="stylesheet" href="../css/style.css">
   <script>
     window.SNE_API_BASE = '..';
-    if (new URLSearchParams(window.location.search).get('portal') === 'director') {
+    if (new URLSearchParams(window.location.search).get('portal') === 'director' ||
+        /\/director\/?$/.test(window.location.pathname)) {
       document.documentElement.classList.add('director-entry');
     }
   </script>
@@ -42,6 +43,7 @@
         <a href="#dashboard" data-dashboard-target="dash-bookings" data-director-nav hidden>Bookings</a>
         <a href="#dashboard" data-dashboard-target="dash-packages" data-director-nav hidden>Packages</a>
         <a href="#dashboard" data-dashboard-target="dash-inventory" data-director-nav hidden>Inventory</a>
+        <a href="#dashboard" data-dashboard-target="dash-inquiries" data-director-nav hidden>Inquiries</a>
         <a href="#dashboard" data-dashboard-target="dash-passengers" data-director-nav hidden>Passengers</a>
         <a href="#my-bookings" id="myBookingsNav" hidden>My bookings</a>
         <a href="#logout" id="headerLogout" hidden>Log out</a>
@@ -1034,6 +1036,38 @@
       </div>
     </section>
 
+    <!-- Customer inquiries -->
+    <section class="card sne-panel" id="dash-inquiries" aria-labelledby="inquiriesTitle">
+      <div class="sne-panel-head">
+        <div>
+          <h2 id="inquiriesTitle">Customer inquiries</h2>
+          <p class="sne-hint">Questions submitted through the public inquiry form.</p>
+        </div>
+        <p class="sne-hint" id="inqCount" role="status"></p>
+      </div>
+      <div class="sne-toolbar" role="search">
+        <div class="sne-field sne-grow">
+          <label for="inqSearch">Search inquiries</label>
+          <input id="inqSearch" type="search" placeholder="Name, email, destination or message" autocomplete="off">
+        </div>
+      </div>
+      <div class="sne-table-wrap sne-scroll-y">
+        <table class="sne-table">
+          <caption class="sr-only">Customer inquiries submitted to the agency</caption>
+          <thead>
+            <tr>
+              <th scope="col">Submitted</th>
+              <th scope="col">Destination</th>
+              <th scope="col">Contact</th>
+              <th scope="col">Message</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+          <tbody id="inqRows"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- Passenger records -->
     <section class="card sne-panel" id="dash-passengers" aria-labelledby="passengersTitle">
       <div class="sne-panel-head">
@@ -1138,17 +1172,9 @@
       <div class="sum">
         <h3>Price summary</h3>
       </div>
-      <h3 class="mt">Lead passenger</h3>
-      <div class="f2">
-        <div class="sne-two-col"><div><label for="gnFirst">First name (as on ID)</label><input id="gnFirst" autocomplete="given-name"></div><div><label for="gnLast">Last name</label><input id="gnLast" autocomplete="family-name"></div></div>
-        <div><label for="pp">ID or passport number</label><input id="pp"></div>
-      </div>
-      <div class="f2">
-        <div><label for="ec">Emergency contact name</label><input id="ec"></div>
-        <div><label for="ep">Emergency contact number</label><input id="ep" type="tel" inputmode="tel"></div>
-      </div>
-      <label for="diet">Dietary restrictions</label>
-      <textarea id="diet" rows="2"></textarea>
+      <h3 class="mt">Traveler details</h3>
+      <p class="notice sm">Enter a name for every traveler. Date of birth and other details can be added when available. The lead traveler must provide an ID/passport and emergency contact.</p>
+      <div id="passengerInputs" class="sne-passenger-entries"></div>
 
       <h3 class="mt">Payment request</h3>
       <div class="pay">

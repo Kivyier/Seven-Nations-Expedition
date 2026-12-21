@@ -2,11 +2,12 @@
 
 ## Laragon setup (existing database)
 
-The local website uses the existing `seven_nations_expedition` database and does not migrate or alter it. `database/live_schema_seed.sql` snapshots the live database structure and demo rows for recreating the current API compatibility environment in an empty database; never import it into the already-populated database. This live schema differs from the attached ERD: it lacks the diagram's schedule capacity/deadline/status and passenger birthdate/verification fields. Do not import `database/schema.sql` with this compatibility API because it describes a different schema.
+The local website uses the existing `seven_nations_expedition` database. `database/live_schema_seed.sql` is a snapshot for recreating the API database in an empty database; never import it into an already-populated database. Before using the passenger manifest features with an existing database, back it up and run `database/migrations/20261221_add_passenger_manifest_fields.sql` once. The migration adds traveler type, birthdate, emergency phone, and verification/review fields without deleting existing passenger data. Do not import `database/schema.sql` with this compatibility API because it describes a different schema.
 
 1. Place this repository in `C:\laragon\www\Seven-Nations-Expedition` and start Apache and MySQL from Laragon.
 2. Copy `api/config.example.php` to `api/config.php` and set the host, database (`seven_nations_expedition`), and a local MySQL account with access to that database. `api/config.php` is ignored by Git.
-3. Open `http://localhost/Seven-Nations-Expedition/html/index.html` for the customer portal. The director sign-in uses `http://localhost/Seven-Nations-Expedition/html/index.html?portal=director#director-login`; it reuses the existing page and is not linked from customer navigation. A signed-in customer is redirected back to the customer portal. The URL itself is not access control: PHP role checks protect director routes and data. Both flows use same-origin requests to `api/`; Apache `mod_rewrite` and `AllowOverride All` must be enabled.
+3. Back up the existing database and run the passenger manifest migration above once. It is not applied automatically by the website.
+4. Open `http://localhost/Seven-Nations-Expedition/html/customer` for the customer portal or `http://localhost/Seven-Nations-Expedition/html/director` for director sign-in. Both short routes reuse the existing portal page; the older `html/index.html` URLs continue to work. A signed-in customer is redirected back to the customer portal. These URLs are not access control: PHP role checks protect director routes and data. The routes and API use same-origin requests; Apache `mod_rewrite` and `AllowOverride All` must be enabled.
 
 The existing database is seeded with seven regions, seven tour packages, 21 departure schedules, demo customer/director accounts, and a sample booking with a passenger and payment record.
 
@@ -30,6 +31,7 @@ All requests and responses use JSON and PHP session cookies (`HttpOnly`, `SameSi
 | `GET` | `/api/packages` | Public / Director | Read packages; directors also see inactive packages |
 | `GET` | `/api/slots` | Public | Read departure availability |
 | `POST` | `/api/inquiries` | Public | Save a destination inquiry for agency follow-up |
+| `GET` | `/api/inquiries` | Director | View and search saved customer inquiries |
 | `POST` | `/api/bookings/lookup` | Public | Look up booking status/deadline with both invoice reference and booking email; returns no passenger PII |
 | `GET` | `/api/bookings` | Logged in | Customer-owned bookings or director booking queue; supports `q`, `status`, and `nation` filters for directors |
 | `GET` | `/api/bookings/{invoiceRef}` | Logged in | Read a booking and its passenger records |
@@ -40,18 +42,20 @@ All requests and responses use JSON and PHP session cookies (`HttpOnly`, `SameSi
 | `PATCH`, `DELETE` | `/api/inventory/{scheduleId}` | Director | Update or remove a departure |
 | `GET` | `/api/passengers` | Director | Search passenger records with booking/customer details; supports `q` |
 | `PATCH` | `/api/passengers/{passengerId}` | Customer / Director | Update an owned passenger record or a director-managed record |
-| `PATCH` | `/api/passengers/{passengerId}/verification` | Director | Returns `409`; the retained ERD has no passenger-verification fields |
+| `PATCH` | `/api/passengers/{passengerId}/verification` | Director | Save verification status, note, reviewer, and review time |
 | `DELETE` | `/api/passengers/{passengerId}` | Director | Remove a passenger record |
 | `POST` | `/api/packages` | Director | Create a tour package |
 | `PATCH`, `DELETE` | `/api/packages/{packageCode}` | Director | Update or remove a package |
 
-`POST /api/bookings` expects `packageCode`, numeric `slotId`, a tier (`standard`, `comfort`, or `premium`), traveler counts (`adults`, `children`, `infants`), optional add-on codes, a payment plan/method, and lead-passenger details. Prices are calculated from the database; the request never controls the invoice total. Booking, itemized fare, pending payment request, passenger, and remaining-slot writes run in one transaction. The site does not process payments online; directors verify payments separately.
+Self-registration cannot claim an existing client record. Public inquiries may create client records without proving email ownership, so customers with an existing record must contact the agency to verify ownership before an account can be linked.
+
+`POST /api/bookings` expects `packageCode`, numeric `slotId`, a tier (`standard`, `comfort`, or `premium`), traveler counts (`adults`, `children`, `infants`), optional add-on codes, a payment plan/method, and one named passenger record for every traveler. Birthdates and non-lead ID, dietary, and emergency details are optional; the lead traveler must provide an ID/passport and emergency contact. Prices are calculated from the database; the request never controls the invoice total. Booking, itemized fare, pending payment request, all passenger records, and remaining-slot writes run in one transaction. The site does not process payments online; directors verify payments separately.
 
 The package catalog's Book buttons open the shared booking modal without leaving the page. Inquiry submissions are saved in `inquiries`; automatic email delivery is not configured.
 
-Passenger reads and updates include emergency-contact name/phone, ID/passport, and dietary details; booking add-ons are read back from saved booking items.
+Passenger reads and updates include traveler type, birthdate, emergency-contact name/phone, ID/passport, dietary details, and director verification status; booking add-ons are read back from saved booking items.
 
-Customers can view and download their own passenger manifest from My Bookings. Directors can view, update, and delete passenger records. The retained ERD does not store passenger dates of birth or verification state, so those fields are not offered and manifests remain drafts.
+Customers can view, update, and download their own passenger manifest from My Bookings. Directors can view, update, verify, and delete passenger records. A customer editing passenger details returns that record to pending verification. The existing database must be migrated before the new birthdate and verification fields can be saved.
 
 Package create/update bodies use `code` (create only), `nation`, `name`, `dur` (for example `4D3N`), whole-number `base` and `peak` prices, and boolean `active`. The package stores the peak-price surcharge as a template for new peak departures; each departure stores its own surcharge snapshot. Inventory bodies use `packageCode`, `date` (`YYYY-MM-DD`), `season` (`Regular` or `Peak`), `capacity` (1–200), and boolean `active`. Departures with non-cancelled bookings cannot be deleted, and capacity cannot be reduced below seats already reserved.
 

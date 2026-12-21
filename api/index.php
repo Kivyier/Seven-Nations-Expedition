@@ -102,24 +102,19 @@ try {
         $stmt->execute([$email]);
         if ($stmt->fetch()) json_response(['message' => 'An account with this email already exists.', 'field' => 'email'], 409);
         $pdo->beginTransaction();
-        $stmt = $pdo->prepare('SELECT c.client_id, a.account_id FROM clients c
-            LEFT JOIN customer_accounts a ON a.client_id = c.client_id
-            WHERE c.email = ? FOR UPDATE');
+        $stmt = $pdo->prepare('SELECT client_id FROM clients WHERE email = ? FOR UPDATE');
         $stmt->execute([$email]);
         $existingClient = $stmt->fetch();
-        if ($existingClient && $existingClient['account_id'] !== null) {
-            $pdo->rollBack();
-            json_response(['message' => 'An account with this email already exists.', 'field' => 'email'], 409);
-        }
         if ($existingClient) {
-            $userId = (int)$existingClient['client_id'];
-            $stmt = $pdo->prepare('UPDATE clients SET full_name = ?, phone = NULLIF(?, \'\') WHERE client_id = ?');
-            $stmt->execute([$name, preg_replace('/[\\s-]/', '', $phone), $userId]);
-        } else {
-            $stmt = $pdo->prepare('INSERT INTO clients (full_name, email, phone) VALUES (?, ?, ?)');
-            $stmt->execute([$name, $email, preg_replace('/[\\s-]/', '', $phone)]);
-            $userId = (int)$pdo->lastInsertId();
+            $pdo->rollBack();
+            json_response([
+                'message' => 'A customer record with this email cannot be claimed through self-registration. Contact the agency to verify ownership.',
+                'field' => 'email',
+            ], 409);
         }
+        $stmt = $pdo->prepare('INSERT INTO clients (full_name, email, phone) VALUES (?, ?, ?)');
+        $stmt->execute([$name, $email, preg_replace('/[\\s-]/', '', $phone)]);
+        $userId = (int)$pdo->lastInsertId();
         $stmt = $pdo->prepare('INSERT INTO customer_accounts (client_id, password_hash, is_active) VALUES (?, ?, 1)');
         $stmt->execute([$userId, password_hash($password, PASSWORD_DEFAULT)]);
         $pdo->commit();
@@ -260,14 +255,16 @@ try {
     }
     if ($method === 'GET' && $path === '/passengers') {
         require_director();
-        $sql = 'SELECT pax.passenger_id, pax.booking_id, pax.full_name, pax.id_passport,
-                pax.dietary_req, pax.emergency_contact, b.invoice_reference AS invoice_ref,
-                b.num_adults, b.num_children, b.num_infants,
+        $sql = 'SELECT pax.passenger_id, pax.booking_id, pax.passenger_type, pax.full_name,
+                pax.birthdate, pax.id_passport, pax.dietary_req, pax.emergency_contact,
+                pax.emergency_phone, pax.verification_status, pax.verification_note,
+                pax.reviewed_at, reviewer.username AS reviewer_name, b.invoice_reference AS invoice_ref,
                 c.full_name AS customer_name, d.departure_date
             FROM passengers pax
             JOIN bookings b ON b.booking_id = pax.booking_id
             JOIN clients c ON c.client_id = b.client_id
             JOIN departure_schedules d ON d.schedule_id = b.schedule_id
+            LEFT JOIN users reviewer ON reviewer.admin_id = pax.reviewed_by
             WHERE 1 = 1';
         $params = [];
         if (!empty($query['q'])) {
@@ -278,35 +275,26 @@ try {
         $sql .= ' ORDER BY pax.passenger_id';
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
-        $passengerIndexes = [];
-        $passengers = array_map(static function ($p) use (&$passengerIndexes) {
+        $passengers = array_map(static function ($p) {
             $contact = split_emergency_contact($p['emergency_contact']);
-            $bookingId = (int)$p['booking_id'];
-            $index = $passengerIndexes[$bookingId] ?? 0;
-            $passengerIndexes[$bookingId] = $index + 1;
-            $types = array_merge(
-                array_fill(0, (int)$p['num_adults'], 'adult'),
-                array_fill(0, (int)$p['num_children'], 'child'),
-                array_fill(0, (int)$p['num_infants'], 'infant')
-            );
             return [
             'id' => (string)$p['passenger_id'],
             'name' => $p['full_name'],
-            'type' => $types[$index] ?? 'adult',
+            'type' => $p['passenger_type'],
             'bookingRef' => $p['invoice_ref'],
             'customerName' => $p['customer_name'],
             'departureDate' => $p['departure_date'],
-            'dob' => null,
+            'dob' => $p['birthdate'],
             'idNumber' => $p['id_passport'],
             'diet' => $p['dietary_req'],
             'emergencyName' => $contact[0] ?? '',
-            'emergencyPhone' => $contact[1] ?? '',
-            'verificationStatus' => 'pending',
-            'verificationNote' => '',
-            'reviewedAt' => null,
-            'reviewedBy' => null,
-            'dobSupported' => false,
-            'verificationSupported' => false,
+            'emergencyPhone' => $p['emergency_phone'] ?: ($contact[1] ?? ''),
+            'verificationStatus' => $p['verification_status'],
+            'verificationNote' => $p['verification_note'] ?? '',
+            'reviewedAt' => $p['reviewed_at'],
+            'reviewedBy' => $p['reviewer_name'],
+            'dobSupported' => true,
+            'verificationSupported' => true,
             ];
         }, $stmt->fetchAll());
         json_response($passengers);
@@ -421,6 +409,37 @@ try {
         $stmt = $pdo->prepare('INSERT INTO inquiries (client_id, region_id, message) VALUES (?, ?, ?)');
         $stmt->execute([$clientId, $regionId, $contact]);
         json_response(['id' => (int)$pdo->lastInsertId(), 'status' => 'new'], 201);
+    }
+    if ($method === 'GET' && $path === '/inquiries') {
+        require_director();
+        $stmt = $pdo->prepare('SELECT i.inquiry_id, i.message, i.status, i.submitted_at,
+                c.full_name AS client_name, c.email AS client_email, r.name AS region_name
+            FROM inquiries i
+            LEFT JOIN clients c ON c.client_id = i.client_id
+            LEFT JOIN regions r ON r.region_id = i.region_id
+            ORDER BY i.submitted_at DESC, i.inquiry_id DESC');
+        $stmt->execute();
+        $inquiries = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $message = (string)$row['message'];
+            $contactName = (string)($row['client_name'] ?? '');
+            $email = (string)($row['client_email'] ?? '');
+            if (preg_match('/\AName: ([^\r\n]*)\r?\nEmail: ([^\r\n]*)\r?\n\r?\nMessage:\r?\n/', $message, $contact)) {
+                $contactName = $contact[1];
+                $email = $contact[2];
+                $message = substr($message, strlen($contact[0]));
+            }
+            $inquiries[] = [
+                'id' => (int)$row['inquiry_id'],
+                'contactName' => $contactName,
+                'email' => $email,
+                'nation' => $row['region_name'] ?? 'Unknown destination',
+                'message' => $message,
+                'status' => $row['status'],
+                'submittedAt' => $row['submitted_at'],
+            ];
+        }
+        json_response($inquiries);
     }
     if ($method === 'GET' && ($path === '/bookings' || preg_match('#^/bookings/([^/]+)$#', $path, $match))) {
         $session = require_role();
@@ -573,33 +592,51 @@ try {
         $payment->execute([$bookingId, $paymentMethods[$method], $dueNow]);
         $passengers = is_array($body['passengers'] ?? null) ? $body['passengers'] : [];
         $types = array_merge(array_fill(0, $adults, 'adult'), array_fill(0, $children, 'child'), array_fill(0, $infants, 'infant'));
-        $passengerInsert = $pdo->prepare('INSERT INTO passengers (booking_id, full_name, id_passport, dietary_req, emergency_contact) VALUES (?, ?, ?, ?, ?)');
+        if (count($passengers) !== count($types)) {
+            $pdo->rollBack();
+            json_response(['message' => 'Enter details for every traveler.', 'field' => 'passengers'], 422);
+        }
+        $passengerInsert = $pdo->prepare('INSERT INTO passengers
+            (booking_id, passenger_type, full_name, birthdate, id_passport, dietary_req, emergency_contact, emergency_phone)
+            VALUES (?, ?, ?, NULLIF(?, \'\'), NULLIF(?, \'\'), NULLIF(?, \'\'), NULLIF(?, \'\'), NULLIF(?, \'\'))');
         foreach ($types as $i => $type) {
-            $person = is_array($passengers[$i] ?? null) ? $passengers[$i] : [];
+            $person = is_array($passengers[$i]) ? $passengers[$i] : [];
             $fullName = trim((string)($person['name'] ?? trim(($person['firstName'] ?? '') . ' ' . ($person['lastName'] ?? ''))));
-            if ($fullName !== '' && mb_strlen($fullName) > 100) { $pdo->rollBack(); json_response(['message' => 'Passenger name is too long.', 'field' => 'passengers'], 422); }
+            if ($fullName === '' || mb_strlen($fullName) > 100 || !preg_match("/^[\\p{L}][\\p{L} .'-]*$/u", $fullName)) {
+                $pdo->rollBack();
+                json_response(['message' => 'Enter a valid first and last name for every traveler.', 'field' => 'passengers'], 422);
+            }
             $dob = trim((string)($person['dob'] ?? ''));
-            if ($dob !== '') {
-                $pdo->rollBack(); json_response(['message' => 'The current passenger schema does not store dates of birth. Leave this field blank.', 'field' => 'passengers'], 422);
+            $dobDate = $dob === '' ? null : DateTimeImmutable::createFromFormat('!Y-m-d', $dob, new DateTimeZone('Asia/Manila'));
+            if ($dob !== '' && (!$dobDate || $dobDate->format('Y-m-d') !== $dob || $dob > today_manila())) {
+                $pdo->rollBack();
+                json_response(['message' => 'Enter a valid date of birth that is not in the future.', 'field' => 'passengers'], 422);
             }
             $idNumber = trim((string)($person['idNumber'] ?? ''));
             $diet = trim((string)($person['diet'] ?? ''));
             $emergencyName = trim((string)($person['emergencyName'] ?? ''));
             $emergencyPhone = trim((string)($person['emergencyPhone'] ?? ''));
-            if (mb_strlen($idNumber) > 50 || mb_strlen($diet) > 255 || mb_strlen($emergencyName) > 255 || mb_strlen($emergencyPhone) > 30) {
-                $pdo->rollBack(); json_response(['message' => 'Passenger details are too long.', 'field' => 'passengers'], 422);
+            if (mb_strlen($idNumber) > 50 || mb_strlen($diet) > 200 || mb_strlen($emergencyName) > 80 || mb_strlen($emergencyPhone) > 30) {
+                $pdo->rollBack();
+                json_response(['message' => 'Passenger details exceed the allowed length.', 'field' => 'passengers'], 422);
+            }
+            if (($idNumber !== '' && !preg_match('/^[A-Za-z0-9-]{4,30}$/', $idNumber)) ||
+                ($emergencyName !== '' && !preg_match("/^[\\p{L}][\\p{L} .'-]*$/u", $emergencyName)) ||
+                ($emergencyPhone !== '' && !preg_match('/^\\+?[0-9 ()-]{7,30}$/', $emergencyPhone))) {
+                $pdo->rollBack();
+                json_response(['message' => 'Check the ID and emergency-contact details for each traveler.', 'field' => 'passengers'], 422);
             }
             if ($i === 0 && (
-                $fullName === '' ||
-                !preg_match('/^[A-Za-z0-9 -]{4,30}$/', $idNumber) ||
-                !preg_match("/^[\\p{L}][\\p{L} .'-]*$/u", $emergencyName) ||
-                !preg_match('/^\\+?[0-9 ()-]{7,20}$/', $emergencyPhone) ||
-                mb_strlen($diet) > 200
+                !preg_match('/^[A-Za-z0-9-]{4,30}$/', $idNumber) ||
+                $emergencyName === '' ||
+                !preg_match('/^\\+?[0-9 ()-]{7,30}$/', $emergencyPhone)
             )) {
-                $pdo->rollBack(); json_response(['message' => 'Provide valid lead-passenger and emergency-contact details.', 'field' => 'passengers'], 422);
+                $pdo->rollBack();
+                json_response(['message' => 'Provide the lead traveler’s ID/passport and emergency contact.', 'field' => 'passengers'], 422);
             }
-            $contact = trim($emergencyName . ($emergencyPhone !== '' ? ' | ' . $emergencyPhone : ''));
-            $passengerInsert->execute([$bookingId, $fullName, $idNumber ?: null, $diet ?: null, $contact ?: null]);
+            $passengerInsert->execute([
+                $bookingId, $type, $fullName, $dob, $idNumber, $diet, $emergencyName, $emergencyPhone,
+            ]);
         }
         $update = $pdo->prepare('UPDATE departure_schedules SET slots_remaining = slots_remaining - ? WHERE schedule_id = ? AND slots_remaining >= ?');
         $update->execute([$seats, $slot['schedule_id'], $seats]);
@@ -608,8 +645,43 @@ try {
         json_response(booking_view($pdo, get_booking($pdo, $reference), true), 201);
     }
     if ($method === 'PATCH' && preg_match('#^/passengers/([^/]+)/verification$#', $path, $match)) {
-        require_director();
-        json_response(['message' => 'The current passenger schema does not store verification status.'], 409);
+        $director = require_director();
+        $id = filter_var(rawurldecode($match[1]), FILTER_VALIDATE_INT);
+        if ($id === false || $id < 1) json_response(['message' => 'Passenger record not found.'], 404);
+        $status = (string)($body['status'] ?? '');
+        $note = trim((string)($body['note'] ?? ''));
+        if (!in_array($status, ['pending', 'verified', 'needs_review'], true)) {
+            json_response(['message' => 'Choose a valid verification status.', 'field' => 'status'], 422);
+        }
+        if (mb_strlen($note) > 500) json_response(['message' => 'Keep the review note under 500 characters.', 'field' => 'note'], 422);
+        if ($status === 'needs_review' && $note === '') {
+            json_response(['message' => 'Explain what needs correction.', 'field' => 'note'], 422);
+        }
+        $reviewedAt = $status === 'pending'
+            ? null
+            : (new DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->format('Y-m-d H:i:s');
+        $reviewedBy = $status === 'pending' ? null : (int)$director['user_id'];
+        $stmt = $pdo->prepare('UPDATE passengers SET verification_status = ?, verification_note = NULLIF(?, \'\'),
+            reviewed_at = ?, reviewed_by = ? WHERE passenger_id = ?');
+        $stmt->execute([$status, $note, $reviewedAt, $reviewedBy, $id]);
+        if ($stmt->rowCount() === 0) {
+            $stmt = $pdo->prepare('SELECT passenger_id FROM passengers WHERE passenger_id = ?');
+            $stmt->execute([$id]);
+            if (!$stmt->fetchColumn()) json_response(['message' => 'Passenger record not found.'], 404);
+        }
+        $stmt = $pdo->prepare('SELECT pax.verification_status, pax.verification_note,
+                pax.reviewed_at, reviewer.username AS reviewer_name
+            FROM passengers pax
+            LEFT JOIN users reviewer ON reviewer.admin_id = pax.reviewed_by
+            WHERE pax.passenger_id = ?');
+        $stmt->execute([$id]);
+        $review = $stmt->fetch();
+        json_response([
+            'verificationStatus' => $review['verification_status'],
+            'verificationNote' => $review['verification_note'] ?? '',
+            'reviewedAt' => $review['reviewed_at'],
+            'reviewedBy' => $review['reviewer_name'],
+        ]);
     }
     if ($method === 'PATCH' && preg_match('#^/passengers/([^/]+)$#', $path, $match)) {
         $session = require_role(); $id = filter_var(rawurldecode($match[1]), FILTER_VALIDATE_INT);
@@ -623,24 +695,34 @@ try {
         $dob = trim((string)($body['dob'] ?? '')); $passport = trim((string)($body['idNumber'] ?? ''));
         $emergencyName = trim((string)($body['emergencyName'] ?? ''));
         $emergencyPhone = trim((string)($body['emergencyPhone'] ?? ''));
-        if ($dob !== '') json_response(['message' => 'The current passenger schema does not store dates of birth. Leave this field blank.', 'field' => 'dob'], 422);
+        $dobDate = $dob === '' ? null : DateTimeImmutable::createFromFormat('!Y-m-d', $dob, new DateTimeZone('Asia/Manila'));
+        if ($dob !== '' && (!$dobDate || $dobDate->format('Y-m-d') !== $dob || $dob > today_manila())) {
+            json_response(['message' => 'Enter a valid date of birth that is not in the future.', 'field' => 'dob'], 422);
+        }
         if ($passport !== '' && !preg_match('/^[A-Za-z0-9-]{4,30}$/', $passport)) json_response(['message' => 'ID or passport number should be 4 to 30 letters or digits.', 'field' => 'idNumber'], 422);
         if (mb_strlen($emergencyName) > 80) json_response(['message' => 'Emergency contact name is too long.', 'field' => 'emergencyName'], 422);
         if ($emergencyPhone !== '' && !preg_match('/^\\+?[0-9 ()-]{7,30}$/', $emergencyPhone)) json_response(['message' => 'Enter a valid emergency contact number.', 'field' => 'emergencyPhone'], 422);
-        $contact = trim($emergencyName . ($emergencyPhone !== '' ? ' | ' . $emergencyPhone : ''));
-        $stmt = $pdo->prepare('UPDATE passengers SET full_name = ?, id_passport = NULLIF(?, \'\'),
-            dietary_req = ?, emergency_contact = NULLIF(?, \'\')
+        if ($emergencyName !== '' && !preg_match("/^[\\p{L}][\\p{L} .'-]*$/u", $emergencyName)) json_response(['message' => 'Enter a valid emergency contact name.', 'field' => 'emergencyName'], 422);
+        $diet = trim((string)($body['diet'] ?? ''));
+        if (mb_strlen($diet) > 200) json_response(['message' => 'Keep dietary notes under 200 characters.', 'field' => 'diet'], 422);
+        $stmt = $pdo->prepare('UPDATE passengers SET full_name = ?, birthdate = NULLIF(?, \'\'),
+            id_passport = NULLIF(?, \'\'), dietary_req = NULLIF(?, \'\'),
+            emergency_contact = NULLIF(?, \'\'), emergency_phone = NULLIF(?, \'\'),
+            verification_status = \'pending\', verification_note = NULL, reviewed_at = NULL, reviewed_by = NULL
             WHERE passenger_id = ?');
-        $stmt->execute([$fullName, $passport, mb_substr(trim((string)($body['diet'] ?? '')), 0, 255), $contact, $id]);
-        $stmt = $pdo->prepare('SELECT passenger_id, full_name, id_passport, dietary_req, emergency_contact FROM passengers WHERE passenger_id = ?');
+        $stmt->execute([$fullName, $dob, $passport, $diet, $emergencyName, $emergencyPhone, $id]);
+        $stmt = $pdo->prepare('SELECT passenger_id, full_name, passenger_type, birthdate, id_passport,
+            dietary_req, emergency_contact, emergency_phone, verification_status, verification_note
+            FROM passengers WHERE passenger_id = ?');
         $stmt->execute([$id]); $p = $stmt->fetch();
         $contactParts = split_emergency_contact($p['emergency_contact']);
         json_response([
-            'id' => (string)$p['passenger_id'], 'name' => $p['full_name'], 'type' => 'adult', 'dob' => null,
+            'id' => (string)$p['passenger_id'], 'name' => $p['full_name'], 'type' => $p['passenger_type'], 'dob' => $p['birthdate'],
             'idNumber' => $p['id_passport'], 'diet' => $p['dietary_req'],
-            'emergencyName' => $contactParts[0] ?? '', 'emergencyPhone' => $contactParts[1] ?? '',
-            'verificationStatus' => 'pending', 'verificationNote' => '',
-            'dobSupported' => false, 'verificationSupported' => false,
+            'emergencyName' => $contactParts[0] ?? '',
+            'emergencyPhone' => $p['emergency_phone'] ?: ($contactParts[1] ?? ''),
+            'verificationStatus' => $p['verification_status'], 'verificationNote' => $p['verification_note'] ?? '',
+            'dobSupported' => true, 'verificationSupported' => true,
         ]);
     }
     if ($method === 'DELETE' && preg_match('#^/passengers/([^/]+)$#', $path, $match)) {
