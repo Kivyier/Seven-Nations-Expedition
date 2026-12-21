@@ -1511,7 +1511,8 @@ ul.no   { list-style: "✕  "; }
 }
 
 .modal.booking-modal {
-  width: min(680px, calc(100% - 1.5rem));
+  width: min(680px, calc(100vw - 1.5rem));
+  max-width: calc(100vw - 1.5rem);
 }
 .modal.booking-modal form {
   border: 0;
@@ -1757,7 +1758,9 @@ textarea[aria-invalid="true"] {
 body.modal-open { overflow: hidden; }
 .modal {
   margin: auto;
-  width: min(560px, calc(100% - 2rem));
+  width: min(560px, calc(100vw - 2rem));
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100vh - 2rem);
   max-height: calc(100dvh - 2rem);
   padding: 0;
   border: 0;
@@ -1786,9 +1789,9 @@ body.modal-open { overflow: hidden; }
 }
 .modal-x:hover { background: var(--foam); color: var(--deep); }
 .modal-body > p { color: var(--mute); }
-.modal-list { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1rem; margin: 1rem 0 0; font-size: .92rem; }
+.modal-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .35rem 1rem; margin: 1rem 0 0; font-size: .92rem; }
 .modal-list dt { color: var(--mute); font-weight: 600; }
-.modal-list dd { margin: 0; overflow-wrap: anywhere; }
+.modal-list dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .modal-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: .75rem; margin-top: 1.25rem; }
 .modal .notice.sm { color: var(--bad); }
 
@@ -2144,6 +2147,7 @@ body.modal-open { overflow: hidden; }
   gap: 1.25rem;
   align-items: start;
 }
+.sne-workspace > * { min-width: 0; }
 .sne-booking-list, .sne-booking-detail { padding: 1.25rem; }
 .sne-booking-list h2, .sne-booking-detail h2 { margin-bottom: .75rem; }
 .sne-booking-cards { list-style: none; padding: 0; margin: 0; display: grid; gap: .6rem; }
@@ -2164,7 +2168,8 @@ body.modal-open { overflow: hidden; }
 .sne-booking-card:hover { border-color: var(--lagoon); }
 .sne-booking-card.is-selected { border-color: var(--lagoon); box-shadow: 0 0 0 2px rgba(14, 90, 107, .18); }
 .sne-booking-card:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
-.sne-booking-card-top { display: flex; justify-content: space-between; gap: .5rem; align-items: baseline; }
+.sne-booking-card-top { display: flex; justify-content: space-between; gap: .5rem; align-items: baseline; min-width: 0; }
+.sne-booking-card-top > * { min-width: 0; overflow-wrap: anywhere; }
 .sne-empty { text-align: center; padding: 1.5rem 0; color: var(--mute); display: grid; gap: .75rem; justify-items: center; }
 .sne-detail-placeholder { color: var(--mute); padding: 2rem 0; text-align: center; }
 .sne-detail-head { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
@@ -2309,10 +2314,36 @@ body.modal-open { overflow: hidden; }
   .sne-field { min-width: 0; }
   .sne-field.sne-grow { min-width: 0; }
   .sne-facts { grid-template-columns: 1fr 1fr; }
-  .sne-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .sne-booking-card-top { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .sne-invoice { align-items: stretch; }
+  .sne-invoice-ref { overflow-wrap: anywhere; }
+  .sne-detail-head, .sne-badges { min-width: 0; }
+  .sne-detail-head > * { min-width: 0; }
+  .sne-table-wrap { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
   .sne-table { min-width: 620px; }
   .sne-kpi-value { font-size: 1.6rem; }
   .sne-toasts { left: 1rem; right: 1rem; max-width: none; }
+}
+@media (max-width: 600px) {
+  .modal,
+  .modal.booking-modal {
+    width: calc(100vw - 1rem);
+    max-width: calc(100vw - 1rem);
+    max-height: calc(100vh - 1rem);
+    max-height: calc(100dvh - 1rem);
+  }
+  .modal-box { min-width: 0; padding: 1.1rem; }
+  .modal-list { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .modal-list dt, .modal-list dd { min-width: 0; overflow-wrap: anywhere; }
+  .modal-list dd { margin-bottom: .5rem; }
+  .modal-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .modal-actions .btn { width: 100%; min-width: 0; }
+  .sne-booking-list, .sne-booking-detail { padding: 1rem; }
+  .sne-page-actions .btn, .sne-subhead-row .btn { width: 100%; }
+  .sne-subhead-row { align-items: stretch; }
+  .sne-facts { grid-template-columns: minmax(0, 1fr); }
+  .sne-invoice .btn { width: 100%; }
+  .sne-badges { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sne-booking-card, .sne-tab, .btn { transition: none; }
